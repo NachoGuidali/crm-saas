@@ -227,7 +227,8 @@ class EnviarWhatsAppView(ApiBase):
                 op = oportunidad_activa_de(conv.contacto)
                 if op:
                     tocar(op)
-                    marcar_primer_contacto(op)
+                    if op.sla_desde_at is None:  # ya derivado: el SLA lo frena una persona, no el "te derivo" del bot
+                        marcar_primer_contacto(op)
                     avanzar_desde_inicial(op)
             return self._resp(request, {'ok': True, 'mensaje_id': msg.pk, 'linea': str(conv.linea),
                                        'demora_segundos': int(demora)}, 202)
@@ -303,10 +304,11 @@ class HandoffView(ApiBase):
         # Agente a cargo: el de la conversación o, si no tiene, el de la oportunidad activa del contacto.
         agente, op = conv.agente, None
         if conv.contacto_id:
-            from apps.crm.services import oportunidad_activa_de
+            from apps.crm.services import oportunidad_activa_de, reiniciar_sla_por_derivacion
             op = oportunidad_activa_de(conv.contacto)
             if agente is None and op is not None:
                 agente = op.agente
+            reiniciar_sla_por_derivacion(op)
 
         campos = {'bot_activo': False, 'bot_derivada': True, 'estado': Conversacion.ESTADO_PENDIENTE}
         if agente is not None and conv.agente_id is None:

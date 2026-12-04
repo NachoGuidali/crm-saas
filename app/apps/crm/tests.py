@@ -748,6 +748,56 @@ class SLATests(BaseCRM):
         lista = self.client.get('/oportunidades/', {'embudo': self.embudo.pk, 'sla': 'vencido'})
         self.assertEqual([o.pk for o in lista.context['page']], [b.pk])
 
+    def _atendido_por_bot(self, derivacion=True):
+        Embudo.objects.filter(pk=self.embudo.pk).update(sla_desde_derivacion=derivacion, respetar_horario=False)
+        self.embudo.refresh_from_db()
+        op = crm.ingresar_prospecto({'telefono': '1170000009', 'nombre': 'Bot'}, self.embudo, 'web').oportunidad
+        hace = timezone.now() - timedelta(hours=5)
+        Oportunidad.objects.filter(pk=op.pk).update(asignada_at=hace, primer_contacto_at=hace)  # respondió el bot
+        return Oportunidad.objects.get(pk=op.pk)
+
+    def test_derivacion_reinicia_el_sla_y_reasigna(self):
+        from apps.reportes import analisis
+        op = self._atendido_por_bot()
+        primero = op.agente
+        self.assertTrue(crm.reiniciar_sla_por_derivacion(op))
+        self.assertFalse(crm.reiniciar_sla_por_derivacion(op))  # aviso repetido
+        self.assertEqual(crm.revisar_sla()['vencidos'], 0)  # recién derivado: tiene su plazo completo
+        r = analisis.sla(self.embudo, timezone.now() - timedelta(days=1), timezone.now() + timedelta(minutes=1))
+        self.assertEqual((r['fuera'], r['pendientes']), (0, 1))
+        Oportunidad.objects.filter(pk=op.pk).update(sla_desde_at=timezone.now() - timedelta(minutes=31))
+        self.assertEqual(crm.revisar_sla()['reasignadas'], 1)
+        op.refresh_from_db()
+        self.assertNotEqual(op.agente, primero)
+        self.assertGreater(op.sla_desde_at, timezone.now() - timedelta(minutes=1))  # plazo nuevo para el segundo
+
+    def test_derivacion_la_frena_una_persona(self):
+        op = self._atendido_por_bot()
+        crm.reiniciar_sla_por_derivacion(op)
+        crm.registrar_intento(op, op.agente)
+        Oportunidad.objects.filter(pk=op.pk).update(sla_desde_at=timezone.now() - timedelta(minutes=31))
+        self.assertEqual(crm.revisar_sla()['vencidos'], 0)
+
+    def test_derivacion_sin_la_opcion_no_cambia_nada(self):
+        op = self._atendido_por_bot(derivacion=False)
+        self.assertFalse(crm.reiniciar_sla_por_derivacion(op))
+        op.refresh_from_db()
+        self.assertIsNone(op.sla_desde_at)
+        self.assertIsNotNone(op.primer_contacto_at)
+
+    def test_inicio_sla_corre_solo_en_horario(self):
+        from datetime import datetime
+        e = self.embudo
+        e.respetar_horario, e.horario_desde, e.horario_hasta, e.dias_habiles = True, '09:00', '18:00', [0, 1, 2, 3, 4]
+        e.sla_minutos = 60
+
+        def f(dia, h, m=0):  # 2026-12-04 es viernes
+            return timezone.make_aware(datetime(2026, 12, dia, h, m), timezone.get_current_timezone())
+        self.assertEqual(crm.inicio_sla(e, f(4, 11)), f(4, 11))
+        self.assertEqual(crm.inicio_sla(e, f(4, 22)), f(7, 9))  # viernes a la noche → lunes a la apertura
+        # Viernes 17:40: usó 20 min, le quedan 40 → vence el lunes 9:40
+        self.assertEqual(crm.inicio_sla(e, f(4, 17, 40)) + timedelta(minutes=60), f(7, 9, 40))
+
 
 class PuntajeTests(BaseCRM):
     def test_reglas_y_orden_en_mi_dia(self):

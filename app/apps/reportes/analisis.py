@@ -160,9 +160,12 @@ def sla(embudo, ini, fin, agente=None):
     """De los leads asignados en el período (en embudos con SLA): cuántos tuvieron la primera gestión a tiempo."""
     from datetime import timedelta
     from django.db.models import Avg, DurationField, ExpressionWrapper, F
+    from django.db.models.functions import Greatest
     from django.utils import timezone
     from apps.crm.models import Embudo, Oportunidad
     from apps.crm.services import q_sla_vencido
+    # Derivados por el bot: el reloj corre desde la derivación (en Postgres, GREATEST ignora los nulos)
+    inicio = Greatest('asignada_at', 'sla_desde_at')
     embudos = [embudo] if embudo is not None else list(Embudo.objects.filter(sla_minutos__gt=0))
     embudos = [e for e in embudos if e and e.sla_minutos]
     if not embudos:
@@ -170,20 +173,21 @@ def sla(embudo, ini, fin, agente=None):
     ahora = timezone.now()
     dentro = fuera = pendientes = 0
     for e in embudos:
-        limite = F('asignada_at') + timedelta(minutes=e.sla_minutos)
-        ops = Oportunidad.objects.filter(embudo=e, asignada_at__range=(ini, fin))
+        limite = F('sla_inicio') + timedelta(minutes=e.sla_minutos)
+        ops = Oportunidad.objects.annotate(sla_inicio=inicio).filter(embudo=e, asignada_at__range=(ini, fin))
         if agente is not None:
             ops = ops.filter(agente=agente)
         dentro += ops.filter(primer_contacto_at__lte=limite).count()
         fuera += ops.filter(primer_contacto_at__gt=limite).count()
-        fuera += ops.filter(primer_contacto_at__isnull=True, asignada_at__lt=ahora - timedelta(minutes=e.sla_minutos)).count()
+        fuera += ops.filter(primer_contacto_at__isnull=True, sla_inicio__lt=ahora - timedelta(minutes=e.sla_minutos)).count()
         pendientes += ops.filter(primer_contacto_at__isnull=True,
-                                 asignada_at__gte=ahora - timedelta(minutes=e.sla_minutos)).count()
-    base = Oportunidad.objects.filter(embudo__in=embudos, asignada_at__range=(ini, fin), primer_contacto_at__isnull=False,
-                                      primer_contacto_at__gte=F('asignada_at'))
+                                 sla_inicio__gte=ahora - timedelta(minutes=e.sla_minutos)).count()
+    base = Oportunidad.objects.annotate(sla_inicio=inicio).filter(
+        embudo__in=embudos, asignada_at__range=(ini, fin), primer_contacto_at__isnull=False,
+        primer_contacto_at__gte=F('sla_inicio'))
     if agente is not None:
         base = base.filter(agente=agente)
-    prom = base.aggregate(t=Avg(ExpressionWrapper(F('primer_contacto_at') - F('asignada_at'),
+    prom = base.aggregate(t=Avg(ExpressionWrapper(F('primer_contacto_at') - F('sla_inicio'),
                                                   output_field=DurationField())))['t']
     vencidos = Oportunidad.objects.filter(q_sla_vencido(ahora), embudo__in=embudos)
     if agente is not None:

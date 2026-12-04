@@ -105,6 +105,10 @@ class Embudo(models.Model):
                                   verbose_name='Si se vence el SLA')
     sla_max_reasignaciones = models.PositiveSmallIntegerField(
         default=1, verbose_name='Reasignar como máximo', help_text='Veces por lead (evita que dé vueltas).')
+    sla_desde_derivacion = models.BooleanField(
+        default=False, verbose_name='Reiniciar el SLA cuando el bot deriva',
+        help_text='Al derivar, el tiempo arranca de cero, cuenta solo dentro del horario de atención y lo frena una '
+                  'persona (los mensajes del bot no).')
     crear_tarea_al_asignar = models.BooleanField(
         default=True, verbose_name='Crear tarea "Contactar prospecto" al asignar')
 
@@ -631,6 +635,8 @@ class Oportunidad(models.Model):
     vencida_at = models.DateTimeField(null=True, blank=True, editable=False,
                                       help_text='Cuándo se procesó el vencimiento de la ficha (se limpia al reasignar).')
     sla_alerta_at = models.DateTimeField(null=True, blank=True, editable=False)
+    sla_desde_at = models.DateTimeField(null=True, blank=True, editable=False,
+                                        help_text='Desde cuándo corre el SLA si lo derivó el bot (vacío = desde la asignación).')
     reasignaciones_sla = models.PositiveSmallIntegerField(default=0, editable=False)
     recordatorio_enviado_at = models.DateTimeField(null=True, blank=True, editable=False)
     alerta_estancado_at = models.DateTimeField(null=True, blank=True, editable=False)

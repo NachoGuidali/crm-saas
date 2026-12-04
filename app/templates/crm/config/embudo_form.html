@@ -29,6 +29,8 @@
       <div class="col-sm-3"><label class="form-label">Máx. reasignaciones</label>{{ form.sla_max_reasignaciones }}</div>
     </div>
     <div class="form-text">{{ form.sla_minutos.help_text }} Se cuenta desde la asignación; fuera del horario de atención no se reasigna.</div>
+    <label class="d-flex gap-2 mt-2 small">{{ form.sla_desde_derivacion }} {{ form.sla_desde_derivacion.label }}</label>
+    <div class="form-text">{{ form.sla_desde_derivacion.help_text }}</div>
     <label class="d-flex gap-2 mt-2 small">{{ form.crear_tarea_al_asignar }} {{ form.crear_tarea_al_asignar.label }}</label>
     <label class="d-flex gap-2 mt-2 small">{{ form.respetar_horario }} {{ form.respetar_horario.label }}</label>
     <div class="row g-2 mt-1">

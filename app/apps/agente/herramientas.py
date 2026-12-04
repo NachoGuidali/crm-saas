@@ -311,9 +311,11 @@ def _derivar(ctx, entrada):
                 + '. Pedíselos al lead (de a uno, con naturalidad), guardalos con guardar_datos y después volvé a derivar.')
     ctx.resultado = 'derivado'
     ctx.acciones.append(f'Derivado al asesor: {motivo}')
+    from apps.crm.services import reiniciar_sla_por_derivacion
     if ctx.simulado:
         return 'Derivado (simulación). Despedite avisando que un asesor lo contacta.'
     _apagar_bot(ctx, derivada=False)
+    reiniciar_sla_por_derivacion(ctx.oportunidad)
     _mover(ctx, ctx.config.etapa_derivado)
     _actividad(ctx, f'Agente IA derivó al asesor. Motivo: {motivo}\n\nResumen: {resumen}')
     from apps.avisos.models import EV_DERIVADO_IA
@@ -372,9 +374,11 @@ def _pedir_ayuda(ctx, entrada):
     ctx.acciones.append(f'Pidió ayuda humana: {motivo}')
     if ctx.simulado:
         return 'Avisado al equipo (simulación). Decile que en breve lo atiende una persona.'
+    from apps.crm.services import reiniciar_sla_por_derivacion
     from apps.users.models import User
     from apps.users.services import notificar
     _apagar_bot(ctx, derivada=True)
+    reiniciar_sla_por_derivacion(ctx.oportunidad)
     _actividad(ctx, f'Agente IA pidió que lo atienda una persona: {motivo}')
     url = f'/whatsapp/?conv={ctx.conv.pk}'
     destinatarios = [ctx.conv.agente] if ctx.conv.agente_id else list(

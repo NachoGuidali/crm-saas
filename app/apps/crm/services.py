@@ -503,6 +503,9 @@ def reasignar(op: Oportunidad, agente, usuario, nota=''):
         return
     Oportunidad.objects.filter(pk=op.pk).update(agente=agente, asignada_at=timezone.now(), pendiente_asignacion=False,
                                                 vencida_at=None)
+    if op.sla_desde_at:  # derivado por el bot: el vendedor nuevo tiene su propio plazo, en horario de atención
+        op.sla_desde_at = inicio_sla(op.embudo)
+        Oportunidad.objects.filter(pk=op.pk).update(sla_desde_at=op.sla_desde_at)
     op.agente = agente
     # Las tareas pendientes del agente anterior pasan al nuevo.
     op.tareas.filter(estado=Tarea.ESTADO_PENDIENTE).update(asignado_a=agente)
@@ -860,12 +863,45 @@ def reanudar(op, usuario=None, automatico=False):
     return True
 
 
+def inicio_sla(embudo, ahora=None):
+    """
+    Desde cuándo contar el SLA para que el plazo corra solo en horario de atención. Fuera de horario: la próxima
+    apertura. Si el cierre llega antes de cumplirse el plazo, lo que falta sigue en la próxima apertura.
+    """
+    from datetime import datetime
+    from apps.automatizaciones.services import proxima_apertura
+    from .models import _hora
+    ahora = ahora or timezone.now()
+    if not embudo.respetar_horario:
+        return ahora
+    if not embudo.en_horario(ahora):
+        return proxima_apertura(embudo, ahora)
+    cierre = timezone.make_aware(datetime.combine(timezone.localtime(ahora).date(), _hora(embudo.horario_hasta)),
+                                 timezone.get_current_timezone())
+    if ahora + timedelta(minutes=embudo.sla_minutos) <= cierre:
+        return ahora
+    return proxima_apertura(embudo, cierre + timedelta(minutes=1)) - (cierre - ahora)
+
+
+def reiniciar_sla_por_derivacion(op, ahora=None):
+    """El bot derivó a una persona: si el embudo lo pide, el SLA arranca de cero para el vendedor."""
+    if op is None or not op.embudo.sla_desde_derivacion or not op.embudo.sla_minutos:
+        return False
+    ahora = ahora or timezone.now()
+    if op.sla_desde_at and op.sla_desde_at > ahora - timedelta(minutes=10):
+        return False  # aviso repetido de la misma derivación
+    op.sla_desde_at, op.primer_contacto_at = inicio_sla(op.embudo, ahora), None
+    Oportunidad.objects.filter(pk=op.pk).update(sla_desde_at=op.sla_desde_at, primer_contacto_at=None)
+    return True
+
+
 def q_sla_vencido(ahora=None):
     """Leads abiertos, asignados y sin primera gestión cuyo SLA ya pasó (según el SLA de su embudo)."""
     ahora = ahora or timezone.now()
     q = Q(pk__in=[])
     for emb_id, minutos in Embudo.objects.filter(sla_minutos__gt=0).values_list('pk', 'sla_minutos'):
-        q |= Q(embudo_id=emb_id, asignada_at__lt=ahora - timedelta(minutes=minutos))
+        limite = ahora - timedelta(minutes=minutos)
+        q |= Q(embudo_id=emb_id, asignada_at__lt=limite) & (Q(sla_desde_at__isnull=True) | Q(sla_desde_at__lt=limite))
     return q & Q(estado=Oportunidad.ESTADO_ABIERTA, agente__isnull=False, primer_contacto_at__isnull=True)
 
 
@@ -874,7 +910,8 @@ def revisar_sla():
     from apps.users.services import notificar, notificar_varios, supervisores_de
     ahora = timezone.now()
     vencidos = (Oportunidad.objects.filter(q_sla_vencido(ahora))
-                .filter(Q(sla_alerta_at__isnull=True) | Q(sla_alerta_at__lt=F('asignada_at')))
+                .filter(Q(sla_alerta_at__isnull=True) | Q(sla_alerta_at__lt=F('asignada_at'))
+                        | Q(sla_alerta_at__lt=F('sla_desde_at')))
                 .select_related('embudo', 'agente', 'contacto')[:500])
     por_embudo, reasignadas = {}, 0
     for op in vencidos:

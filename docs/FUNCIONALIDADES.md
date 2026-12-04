@@ -674,7 +674,7 @@ Detalle punto por punto en [`CHECKLIST_ROISA.md`](CHECKLIST_ROISA.md).
 | Actividad por vendedora | Dashboard (CSV) | WhatsApp y plantillas, automáticos, emails, SMS, llamadas, minutos, intentos, notas, etapas, tareas |
 | Mis números | Menú | Panel personal de la vendedora (el supervisor elige a cualquiera) |
 | Refresco automático | Dashboard, Supervisión, Mis números | Cada minuto |
-| SLA de primer contacto | Configuración del embudo | Minutos máximos; avisar o reasignar (con tope); reporte, filtro y alerta |
+| SLA de primer contacto | Configuración del embudo | Minutos máximos; avisar o reasignar (con tope); reporte, filtro y alerta. Opcional "Reiniciar el SLA cuando el bot deriva": el plazo arranca al derivar, corre solo en horario de atención y lo frena una persona |
 | Disparadores de automatización | Automatizaciones | Al entrar · si no responde en X · cuando responde · sin actividad X |
 | Mover de etapa / cerrar | Automatizaciones | Acción automática, con tipificación si cierra |
 | Calidad de envíos | Menú | Entregados, leídos, respondidos y avance por automatización y plantilla; aperturas y clics de emails |

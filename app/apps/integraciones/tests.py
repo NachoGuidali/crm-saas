@@ -233,6 +233,28 @@ class ApiBotTests(TestCase):
         self.assertFalse(conv.bot_activo)
         self.assertTrue(NotificacionInterna.objects.filter(destinatario=ag, tipo='whatsapp').exists())
 
+    def test_handoff_reinicia_el_sla_y_el_mensaje_del_bot_no_lo_frena(self):
+        from apps.crm.services import ingresar_prospecto
+        from apps.whatsapp.models import Conversacion, LineaWhatsApp
+        from apps.users.models import User
+        emb = Embudo.objects.get()
+        emb.agentes.set([User.objects.create_user('ag_sla', password='x')])
+        Embudo.objects.filter(pk=emb.pk).update(sla_minutos=60, sla_desde_derivacion=True)
+        emb.refresh_from_db()
+        op = ingresar_prospecto({'telefono': '5491188881111', 'nombre': 'Dani'}, emb, 'manual').oportunidad
+        linea = LineaWhatsApp.objects.create(nombre='BotSLA', proveedor='demo', bot_n8n_activo=True)
+        conv = Conversacion.objects.create(linea=linea, telefono=op.contacto.telefono, contacto=op.contacto, bot_activo=True)
+        enviar = lambda t: self.post('/api/v1/whatsapp/enviar/', {'conversation_id': conv.pk, 'mensaje': t})
+        self.assertEqual(enviar('Hola').status_code, 202)
+        op.refresh_from_db()
+        self.assertIsNotNone(op.primer_contacto_at)  # mientras atiende el bot, el reloj está frenado
+        self.post('/api/v1/whatsapp/bot/', {'conversation_id': conv.pk, 'activo': False})
+        self.assertEqual(self.post('/api/v1/whatsapp/handoff/', {'conversation_id': conv.pk}).status_code, 200)
+        self.assertEqual(enviar('Te derivo con un asesor').status_code, 202)
+        op.refresh_from_db()
+        self.assertIsNotNone(op.sla_desde_at)
+        self.assertIsNone(op.primer_contacto_at)
+
     def test_handoff_sin_asignar_avisa_a_supervisores(self):
         from apps.whatsapp.models import Conversacion
         from apps.users.models import NotificacionInterna, User
