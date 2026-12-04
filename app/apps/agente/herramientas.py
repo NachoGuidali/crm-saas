@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import CAMPOS_BASE_AGENTE
+from .models import CAMPOS_BASE_AGENTE, Prestador
 
 logger = logging.getLogger('apps.agente')
 
@@ -130,6 +130,18 @@ def definiciones(config, documentos_enviables, formularios_firma):
              'cuil': {'type': 'string'}, 'empleador': {'type': 'string'},
              'antiguedad': {'type': 'string', 'description': 'Fecha de ingreso o años de antigüedad.'},
              'revision': {'type': 'string', 'description': 'Qué notaste para el asesor: datos que no coinciden, falta el 3%, etc.'}}))
+    from . import cartilla
+    planes, tipos = cartilla.planes_disponibles(), cartilla.tipos_disponibles()
+    if Prestador.objects.exists():
+        tools.append(_tool(
+            'buscar_prestadores_cercanos',
+            'Busca en el mapa los prestadores de la cartilla más cercanos a donde vive el lead, ordenados por distancia. '
+            'Usala siempre que pregunte qué tiene cerca: no calcules cercanía de memoria.',
+            {'localidad': {'type': 'string', 'description': 'Localidad o barrio que dijo el lead, ej. "Wilde" o "La Boca".'},
+             'partido': {'type': 'string', 'description': 'Partido, o "CABA" si es un barrio porteño. Vacío si no lo sabés.'},
+             'direccion': {'type': 'string', 'description': 'Calle y altura, solo si el lead la dio por su cuenta. Si no, vacío.'},
+             'plan': {'type': 'string', 'enum': [''] + planes, 'description': 'Vacío si todavía no se sabe qué plan le corresponde.'},
+             'tipo': {'type': 'string', 'enum': [''] + tipos, 'description': 'Vacío = todos los tipos.'}}))
     if documentos_enviables:
         tools.append(_tool('enviar_documento', 'Le manda al lead un archivo (folleto, cartilla…).',
                            {'documento': {'type': 'string', 'enum': [d.titulo for d in documentos_enviables]}}))
@@ -149,7 +161,7 @@ def ejecutar(ctx, nombre, entrada):
         'programar_seguimiento': _programar_seguimiento, 'derivar_a_asesor': _derivar,
         'descartar_lead': _descartar, 'pedir_ayuda_humano': _pedir_ayuda, 'marcar_pendiente': _pendiente,
         'enviar_documento': _enviar_documento, 'enviar_formulario_firma': _enviar_firma,
-        'registrar_recibo': _registrar_recibo,
+        'registrar_recibo': _registrar_recibo, 'buscar_prestadores_cercanos': _buscar_cercanos,
     }.get(nombre)
     if fn is None:
         return f'Herramienta desconocida: {nombre}', True
@@ -243,6 +255,13 @@ def _consultar_precios(ctx, entrada):
     cuerpo = '\n'.join(' | '.join(f) for f in filas[:MAX_RESULTADOS])
     extra = f'\n(Hay {len(filas)} filas: mostré {MAX_RESULTADOS}. Refiná la búsqueda.)' if len(filas) > MAX_RESULTADOS else ''
     return f'{cab}\n{cuerpo}{extra}'
+
+
+def _buscar_cercanos(ctx, entrada):
+    from . import cartilla
+    e = {k: str(entrada.get(k) or '').strip() for k in ('localidad', 'partido', 'direccion', 'plan', 'tipo')}
+    ctx.acciones.append(f'Buscó prestadores cerca de {e["localidad"] or "?"}')
+    return cartilla.cercanos(**e)
 
 
 def _programar_seguimiento(ctx, entrada):

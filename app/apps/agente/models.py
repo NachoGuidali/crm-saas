@@ -169,6 +169,53 @@ class DocumentoAgente(models.Model):
         return self.titulo
 
 
+class Prestador(models.Model):
+    """Centro de la cartilla con su punto en el mapa: el agente busca los más cercanos al lead (ver cartilla.py)."""
+    PENDIENTE, EXACTA, DUDOSA, APROX, MANUAL, SIN = 'pendiente', 'exacta', 'dudosa', 'aprox', 'manual', 'sin'
+    UBICACION_CHOICES = [
+        (PENDIENTE, 'Buscando…'), (EXACTA, 'Dirección encontrada'), (DUDOSA, 'Dudosa: revisar'),
+        (APROX, 'Solo el centro de la localidad'), (MANUAL, 'Corregida a mano'), (SIN, 'Sin ubicar')]
+    A_REVISAR = (DUDOSA, APROX, SIN)
+
+    nombre = models.CharField(max_length=200)
+    tipo = models.CharField(max_length=100, blank=True)
+    direccion = models.CharField(max_length=200, blank=True)
+    localidad = models.CharField(max_length=100, blank=True)
+    provincia = models.CharField(max_length=60, blank=True)
+    telefono = models.CharField(max_length=200, blank=True)
+    planes = models.JSONField(default=list, blank=True)
+    propio = models.BooleanField(default=False)
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    ubicacion = models.CharField(max_length=10, choices=UBICACION_CHOICES, default=PENDIENTE)
+
+    class Meta:
+        ordering = ['-propio', 'localidad', 'nombre']
+        verbose_name = 'Prestador'
+        verbose_name_plural = 'Prestadores'
+
+    def __str__(self):
+        return self.nombre
+
+    @property
+    def revisar(self):
+        return self.ubicacion in self.A_REVISAR
+
+    @property
+    def url_mapa(self):
+        from urllib.parse import quote_plus
+        if self.ubicacion == self.MANUAL:
+            destino = f'{self.lat},{self.lon}'
+        else:
+            destino = ', '.join(x for x in (self.direccion, self.localidad, self.provincia) if x)
+        return 'https://www.google.com/maps/search/?api=1&query=' + quote_plus(destino)
+
+    @property
+    def url_punto(self):
+        """El punto que usa el sistema para medir (para revisarlo en pantalla)."""
+        return f'https://www.google.com/maps?q={self.lat},{self.lon}' if self.lat is not None else ''
+
+
 class TurnoAgente(models.Model):
     """Cada vez que el agente pensó y respondió: qué hizo y cuánto costó."""
     MODO_RESPUESTA = 'respuesta'

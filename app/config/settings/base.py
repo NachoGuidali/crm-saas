@@ -233,6 +233,7 @@ CELERY_TASK_ROUTES = {
     'agente.atender': {'queue': 'agente'},
     'agente.atender_modo': {'queue': 'agente'},
     'agente.transcribir': {'queue': 'agente'},
+    'agente.ubicar_prestadores': {'queue': 'masivos'},
 }
 CELERY_TASK_DEFAULT_QUEUE = 'default'
 # El worker cachea el cliente de cada schema (evita una consulta al schema público por tarea).

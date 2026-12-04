@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Agente IA · Prestadores{% endblock %}
+{% block content %}
+{% include "agente/_tabs.html" %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Cartilla</div><div class="card-body small">
+    <p class="muted mb-2">Excel o CSV con las columnas <i>Prestador, Dirección y Localidad</i> (y si querés <i>Tipo, Teléfono, Provincia</i> y una columna por plan marcada con x). Si hay una solapa CARTILLA, se usa esa. Reemplaza la lista actual y conserva los puntos ya ubicados.</p>
+    <form method="post" enctype="multipart/form-data" class="d-flex gap-2 mb-2">{% csrf_token %}<input type="hidden" name="accion" value="importar">
+      <input type="file" name="planilla" accept=".xlsx,.csv" class="form-control form-control-sm" required><button class="btn btn-sm btn-primary text-nowrap">Subir cartilla</button></form>
+    {% if total %}<div class="d-flex flex-wrap gap-2 align-items-center"><b>{{ total }} prestadores</b>
+      {% if pendientes %}<span class="chip info">{{ pendientes }} buscando ubicación</span>
+      <form method="post">{% csrf_token %}<input type="hidden" name="accion" value="reintentar"><button class="btn btn-link btn-sm p-0">Volver a buscar</button></form>{% endif %}
+      {% if revisar %}<a href="?ver=revisar" class="chip danger">{{ revisar }} para revisar</a>{% elif not pendientes %}<span class="chip ok">todos ubicados</span>{% endif %}
+      <form method="post" class="ms-auto" onsubmit="return confirm('¿Borrar toda la cartilla, con los puntos corregidos a mano?')">{% csrf_token %}<input type="hidden" name="accion" value="borrar"><button class="btn btn-link btn-sm text-danger p-0">Borrar cartilla</button></form></div>{% endif %}
+  </div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Probar una localidad</div><div class="card-body small">
+    <form method="get" class="d-flex gap-2 mb-2">
+      <input name="localidad" value="{{ prueba.localidad }}" placeholder="Localidad o barrio" class="form-control form-control-sm" required>
+      <input name="partido" value="{{ prueba.partido }}" placeholder="Partido (opcional)" class="form-control form-control-sm">
+      <select name="plan" class="form-select form-select-sm"><option value="">Todos los planes</option>{% for p in planes %}<option {% if p == prueba.plan %}selected{% endif %}>{{ p }}</option>{% endfor %}</select>
+      <button class="btn btn-sm btn-outline-primary">Buscar</button></form>
+    {% if resultado %}<div class="border rounded p-2" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto">{{ resultado|urlizetrunc:40 }}</div>
+    <div class="muted mt-1">Esto es lo que recibe el agente; después lo cuenta con sus palabras.</div>
+    {% else %}<div class="muted">Escribí una localidad para ver qué centros le ofrecería el agente.</div>{% endif %}
+  </div></div></div>
+</div>
+{% if total %}
+<div class="card"><div class="card-header d-flex flex-wrap gap-2 align-items-center">
+  <a href="?" class="btn btn-xs {% if filtro != 'revisar' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Todos</a>
+  <a href="?ver=revisar" class="btn btn-xs {% if filtro == 'revisar' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Para revisar ({{ revisar }})</a>
+  <form method="get" class="ms-auto"><input type="hidden" name="ver" value="{{ filtro }}"><input name="q" value="{{ q }}" placeholder="Buscar…" class="form-control form-control-sm"></form></div>
+  <div class="card-body small muted py-2">Para corregir un punto: buscalo en Google Maps, hacé clic derecho sobre el lugar, tocá las coordenadas para copiarlas y pegalas en la fila.</div>
+  <div class="table-responsive"><table class="table table-sm mb-0 small align-middle"><thead><tr><th>Prestador</th><th>Dirección</th><th>Planes</th><th>Ubicación</th><th>Corregir punto</th></tr></thead><tbody>
+  {% for p in prestadores %}<tr>
+    <td>{{ p.nombre }}{% if p.propio %} <span class="chip info">propio</span>{% endif %}<div class="muted">{{ p.tipo }}</div></td>
+    <td>{{ p.direccion }}<div class="muted">{{ p.localidad }}</div></td>
+    <td>{{ p.planes|join:", " }}</td>
+    <td><span class="chip {% if p.revisar %}danger{% elif p.ubicacion == 'pendiente' %}info{% else %}ok{% endif %}">{{ p.get_ubicacion_display }}</span>
+      <div>{% if p.url_punto %}<a href="{{ p.url_punto }}" target="_blank" rel="noopener">ver punto</a> · {% endif %}<a href="{{ p.url_mapa }}" target="_blank" rel="noopener">buscar dirección</a></div></td>
+    <td><form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="accion" value="punto"><input type="hidden" name="prestador" value="{{ p.pk }}"><input type="hidden" name="ver" value="{{ filtro }}">
+      <input name="punto" class="form-control form-control-sm" placeholder="-34.7095, -58.2801" required><button class="btn btn-sm btn-outline-primary">Guardar</button></form></td>
+  </tr>{% empty %}<tr><td colspan="5" class="muted text-center py-4">No hay prestadores para mostrar.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endif %}
+{% endblock %}

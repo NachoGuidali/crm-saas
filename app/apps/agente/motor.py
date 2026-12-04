@@ -16,7 +16,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from . import herramientas
-from .models import ConfigAgente, DocumentoAgente, TurnoAgente
+from .models import ConfigAgente, DocumentoAgente, Prestador, TurnoAgente
 
 logger = logging.getLogger('apps.agente')
 
@@ -107,6 +107,11 @@ def instrucciones(config):
             'conceptos extra, CUIL, empleador y antigüedad. Si es de aguinaldo, pedí el de un mes normal; si no se lee, '
             'pedí otra foto. No le repitas al lead su CUIL ni su sueldo en el chat: solo confirmale que lo recibiste. '
             'Vos no validás si le alcanza el aporte: eso lo confirma el asesor.')
+    if Prestador.objects.exists():
+        partes.append(
+            '## Prestadores cercanos\nCuando el lead pregunte qué tiene cerca (o te diga dónde vive y venga al caso), usá '
+            'buscar_prestadores_cercanos y respondé con lo que devuelve: ese orden por distancia vale más que las zonas de '
+            'la cartilla. Si te pide aclarar el partido o el barrio, preguntáselo. Mandá el link del mapa solo si lo quiere.')
     docs = DocumentoAgente.objects.filter(activo=True).exclude(texto='')
     if docs:
         partes.append('## Información del producto\n' + '\n\n'.join(f'### {d.titulo}\n{d.texto.strip()}' for d in docs))

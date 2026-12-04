@@ -201,6 +201,23 @@ def _sincronizar_cliente():
         ConfigAgente.objects.filter(pk=cfg.pk).update(precios_error=str(e)[:300])
 
 
+@shared_task(name='agente.ubicar_prestadores', bind=True, max_retries=5, default_retry_delay=120)
+def ubicar_prestadores(self):
+    """Ubica en el mapa los prestadores pendientes. Si Georef no responde, sigue más tarde desde donde quedó."""
+    from . import cartilla
+    from .models import Prestador
+    n = 0
+    for p in Prestador.objects.filter(ubicacion=Prestador.PENDIENTE):
+        try:
+            cartilla.ubicar(p)
+        except cartilla.ErrorGeo as e:
+            raise self.retry(exc=e)
+        # El filtro evita pisar un punto que se haya corregido a mano mientras tanto
+        n += Prestador.objects.filter(pk=p.pk, ubicacion=Prestador.PENDIENTE).update(
+            lat=p.lat, lon=p.lon, ubicacion=p.ubicacion)
+    return n
+
+
 @shared_task(name='agente.enviar_derivacion', bind=True, max_retries=6, default_retry_delay=120)
 def enviar_derivacion(self, conv_pk, resumen, motivo):
     """Manda el lead derivado al CRM externo (webhook)."""

@@ -9,6 +9,7 @@ urlpatterns = [
     path('conocimiento/', views.ConocimientoView.as_view(), name='conocimiento'),
     path('conocimiento/nuevo/', views.DocumentoView.as_view(), name='documento_nuevo'),
     path('conocimiento/<int:pk>/', views.DocumentoView.as_view(), name='documento'),
+    path('prestadores/', views.PrestadoresView.as_view(), name='prestadores'),
     path('lineas/', views.LineasView.as_view(), name='lineas'),
     path('simulador/', views.SimuladorView.as_view(), name='simulador'),
     path('registro/', views.RegistroView.as_view(), name='registro'),

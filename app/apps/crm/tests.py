@@ -461,7 +461,7 @@ class ListadoYAccionesMasivasTests(BaseCRM):
         r = self.masiva('cerrar', {'embudo': self.embudo.pk, 'etapa': self.gestion.pk}, tipificacion=post.pk)
         self.assertEqual(Oportunidad.objects.filter(estado='pausada').count(), 0)  # falta la fecha → no aplica
         self.masiva('cerrar', {'embudo': self.embudo.pk, 'etapa': self.gestion.pk}, tipificacion=post.pk,
-                    fecha='2026-12-01T10:00')
+                    fecha=(timezone.localtime() + timedelta(days=30)).strftime('%Y-%m-%dT%H:%M'))
         self.assertEqual(Oportunidad.objects.filter(estado='pausada').count(), 8)
 
     def test_mover_con_datos_obligatorios_informa_los_que_no(self):

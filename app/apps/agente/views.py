@@ -13,8 +13,8 @@ from django.views import View
 from core.permisos import PermisoRequeridoMixin
 from core.utils import error, json_body, ok
 
-from . import conocimiento, lineas, motor, services
-from .models import CAMPOS_BASE_AGENTE, ConfigAgente, DocumentoAgente, EnlaceRotativo, TurnoAgente
+from . import cartilla, conocimiento, lineas, motor, services
+from .models import CAMPOS_BASE_AGENTE, ConfigAgente, DocumentoAgente, EnlaceRotativo, Prestador, TurnoAgente
 
 
 class ModuloMixin(PermisoRequeridoMixin):
@@ -244,6 +244,61 @@ class DocumentoView(ModuloMixin, View):
         doc.save()
         messages.success(request, f'"{doc.titulo}" guardado.')
         return redirect('agente:conocimiento')
+
+
+# ── Prestadores cercanos ───────────────────────────────────────────────────
+
+class PrestadoresView(ModuloMixin, View):
+    """Cartilla con mapa: subir la planilla, corregir puntos y probar qué le ofrece el agente a cada localidad."""
+
+    def get(self, request):
+        filtro = request.GET.get('ver', '')
+        qs = Prestador.objects.all()
+        total, revisar = qs.count(), qs.filter(ubicacion__in=Prestador.A_REVISAR).count()
+        pendientes = qs.filter(ubicacion=Prestador.PENDIENTE).count()
+        if filtro == 'revisar':
+            qs = qs.filter(ubicacion__in=Prestador.A_REVISAR)
+        q = request.GET.get('q', '').strip()
+        if q:
+            qs = qs.filter(Q(nombre__icontains=q) | Q(localidad__icontains=q) | Q(direccion__icontains=q))
+        prueba = {k: request.GET.get(k, '').strip() for k in ('localidad', 'partido', 'plan')}
+        planes = cartilla.planes_disponibles()
+        if prueba['plan'] not in planes:
+            prueba['plan'] = ''
+        return render(request, 'agente/prestadores.html', {
+            'seccion': 'agente', 'tab': 'prestadores', 'cfg': ConfigAgente.get(), 'prestadores': qs[:1000],
+            'total': total, 'revisar': revisar, 'pendientes': pendientes, 'filtro': filtro, 'q': q, 'planes': planes,
+            'prueba': prueba, 'resultado': cartilla.cercanos(**prueba) if prueba['localidad'] and total else '',
+        })
+
+    def post(self, request):
+        from .tasks import ubicar_prestadores
+        accion = request.POST.get('accion')
+        volver = redirect('agente:prestadores')
+        try:
+            if accion == 'importar' and request.FILES.get('planilla'):
+                f = request.FILES['planilla']
+                n, pendientes = cartilla.importar(f.name, f.read())
+                messages.success(request, f'Cartilla cargada: {n} prestadores.' + (
+                    f' Estoy ubicando {pendientes} en el mapa: actualizá la página en un par de minutos.' if pendientes else ''))
+            elif accion == 'punto':
+                p = get_object_or_404(Prestador, pk=request.POST.get('prestador'))
+                lat, lon = cartilla.leer_punto(request.POST.get('punto'))
+                # Mismo lugar cargado varias veces (consultorios + guardia): se corrigen juntos
+                n = Prestador.objects.filter(direccion=p.direccion, localidad=p.localidad, provincia=p.provincia).update(
+                    lat=lat, lon=lon, ubicacion=Prestador.MANUAL)
+                messages.success(request, f'Ubicación de "{p.nombre}" corregida{f" ({n} registros)" if n > 1 else ""}.')
+                if request.POST.get('ver') == 'revisar':
+                    volver = HttpResponseRedirect(volver.url + '?ver=revisar')
+            elif accion == 'reintentar':
+                ubicar_prestadores.delay()
+                messages.success(request, 'Buscando los que faltan: actualizá la página en un par de minutos.')
+            elif accion == 'borrar':
+                Prestador.objects.all().delete()
+                messages.success(request, 'Cartilla borrada: el agente vuelve a usar solo el texto de Conocimiento.')
+        except conocimiento.ErrorConocimiento as e:
+            messages.error(request, str(e))
+        return volver
 
 
 # ── Líneas y links rotativos ───────────────────────────────────────────────
