@@ -116,22 +116,22 @@ def _clave_lugar(direccion, localidad, provincia):
     return _norm(direccion), _norm(localidad), _norm(provincia)
 
 
-def importar(nombre, contenido: bytes):
+def importar(agente, nombre, contenido: bytes):
     """Reemplaza la cartilla. Lo que ya estaba ubicado (o corregido a mano) se conserva si no cambió la dirección."""
     from .tasks import ubicar_prestadores
     nuevos = leer_cartilla(nombre, contenido)
     with transaction.atomic():
         ubicados = {}
-        for p in Prestador.objects.exclude(ubicacion=Prestador.PENDIENTE):
+        for p in agente.prestadores.exclude(ubicacion=Prestador.PENDIENTE):
             clave = _clave_lugar(p.direccion, p.localidad, p.provincia)
             if clave not in ubicados or p.ubicacion == Prestador.MANUAL:
                 ubicados[clave] = (p.lat, p.lon, p.ubicacion)
-        Prestador.objects.all().delete()
+        agente.prestadores.all().delete()
         objetos = []
         for d in nuevos:
             lat, lon, ubic = ubicados.get(_clave_lugar(d['direccion'], d['localidad'], d['provincia']),
                                           (None, None, Prestador.PENDIENTE))
-            objetos.append(Prestador(**d, lat=lat, lon=lon, ubicacion=ubic))
+            objetos.append(Prestador(agente=agente, **d, lat=lat, lon=lon, ubicacion=ubic))
         Prestador.objects.bulk_create(objetos)
         pendientes = sum(o.ubicacion == Prestador.PENDIENTE for o in objetos)
         if pendientes:
@@ -360,12 +360,12 @@ def ubicar_lead(localidad, partido, direccion, prestadores):
 
 # ── Búsqueda que usa el agente ─────────────────────────────────────────────
 
-def planes_disponibles():
-    return sorted({pl for planes in Prestador.objects.values_list('planes', flat=True) for pl in planes or []})
+def planes_disponibles(agente):
+    return sorted({pl for planes in agente.prestadores.values_list('planes', flat=True) for pl in planes or []})
 
 
-def tipos_disponibles():
-    return sorted({t for t in Prestador.objects.values_list('tipo', flat=True) if t})
+def tipos_disponibles(agente):
+    return sorted({t for t in agente.prestadores.values_list('tipo', flat=True) if t})
 
 
 def _distancia(d):
@@ -382,9 +382,9 @@ def _linea(p, d):
     return '- ' + ' — '.join(partes) + f' — Mapa: {p.url_mapa}'
 
 
-def cercanos(localidad, partido='', direccion='', plan='', tipo=''):
+def cercanos(agente, localidad, partido='', direccion='', plan='', tipo=''):
     """Texto para el modelo con los prestadores más cercanos (o qué preguntarle al lead)."""
-    todos = [p for p in Prestador.objects.exclude(lat=None)
+    todos = [p for p in agente.prestadores.exclude(lat=None)
              if (not plan or plan in p.planes) and (not tipo or p.tipo == tipo)]
     if not todos:
         return 'No hay prestadores ubicados con ese filtro. Usá la cartilla en texto o decí que un asesor se lo confirma.'

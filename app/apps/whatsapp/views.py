@@ -143,17 +143,14 @@ class GuardarAdjuntoView(LoginRequiredMixin, View):
 
     def get(self, request, pk):
         from apps.crm import archivos
-        from apps.crm.services import oportunidad_activa_de
         msg = self._mensaje(request, pk)
-        contacto = msg.conversacion.contacto
-        op = oportunidad_activa_de(contacto) if contacto else None
+        op = services.oportunidad_de_chat(msg.conversacion)
         return ok(campos=[{'slug': c.slug, 'nombre': c.nombre}
                           for c in archivos.campos_archivo(op.embudo if op else None)])
 
     def post(self, request, pk):
         from apps.crm import archivos
         from apps.crm.models import CampoPersonalizado
-        from apps.crm.services import oportunidad_activa_de
         msg = self._mensaje(request, pk)
         contacto = msg.conversacion.contacto
         if contacto is None:
@@ -167,7 +164,7 @@ class GuardarAdjuntoView(LoginRequiredMixin, View):
             contenido = archivos.leer_media_local(msg.media_url)
             ext = mimetypes.guess_extension(msg.media_mime or '') or ''
             nombre = msg.media_filename or f'{campo.slug}_{timezone.localtime(msg.timestamp):%Y%m%d_%H%M}{ext}'
-            archivos.adjuntar(contacto, campo, contenido, nombre, request.user, oportunidad_activa_de(contacto),
+            archivos.adjuntar(contacto, campo, contenido, nombre, request.user, services.oportunidad_de_chat(msg.conversacion),
                               origen='desde WhatsApp')
         except archivos.ErrorArchivo as e:
             return error(str(e))
@@ -201,9 +198,8 @@ class InboxView(LoginRequiredMixin, View):
 
     @staticmethod
     def _contexto_conv(request, conv):
-        from apps.crm.services import oportunidad_activa_de
         _marcar_leida(request, conv)
-        op = oportunidad_activa_de(conv.contacto) if conv.contacto_id else None
+        op = services.oportunidad_de_chat(conv)
         from apps.crm.forms import tipificaciones_de
         return {
             'mensajes': list(conv.mensajes.select_related('enviado_por').order_by('-timestamp', '-pk')[:80])[::-1],
@@ -277,8 +273,8 @@ class EnviarView(LoginRequiredMixin, View):
             if not contacto.telefono:
                 return error('El contacto no tiene teléfono.')
             linea = get_object_or_404(LineaWhatsApp.para_usuario(request.user), pk=request.POST.get('linea'))
-            from apps.crm.services import oportunidad_activa_de
-            op = oportunidad_activa_de(contacto)
+            from apps.agente.services import oportunidad_de
+            op = oportunidad_de(contacto, linea)
             nueva = not Conversacion.objects.filter(linea=linea, telefono=contacto.telefono).exists()
             conv = services.conversacion_para_contacto(contacto, linea, agente=op.agente if op else request.user)
         if not conv.linea.usable_por(request.user):
@@ -425,6 +421,8 @@ class LineaForm(forms.ModelForm):
             otra = LineaWhatsApp.objects.filter(evolution_instancia=d['evolution_instancia']).exclude(pk=self.instance.pk)
             if otra.exists():
                 self.add_error('evolution_instancia', 'Ya hay otra línea con esa instancia.')
+        if d.get('bot_n8n_activo') and self.instance.agente_ia_activo and 'bot_n8n_activo' in self.changed_data:
+            self.add_error('bot_n8n_activo', 'Esta línea la atiende el agente IA: sacásela primero en Agente IA → Líneas.')
         return d
 
 

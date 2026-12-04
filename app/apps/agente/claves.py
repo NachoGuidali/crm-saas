@@ -29,7 +29,7 @@ def _del_cliente(config, proveedor):
 def clave(proveedor, config=None):
     """(key, origen) con origen 'cliente' o 'plataforma'. Levanta SinClave con un mensaje para mostrar."""
     from .models import ConfigAgente
-    config = config or ConfigAgente.get()
+    config = ConfigAgente.get()  # las keys son de la empresa: las usan todos sus agentes
     pol = politica()
     propia = _del_cliente(config, proveedor) if pol in ('propia', 'ambas') else ''
     if propia:

@@ -14,6 +14,71 @@ def habilitado():
     return tiene_funcion(FUNCION)
 
 
+# ── Qué agente corresponde ─────────────────────────────────────────────────
+
+def agente_de_linea(linea):
+    """El agente que atiende esa línea (None si no la atiende ninguno)."""
+    if not linea.agente_ia_activo:
+        return None
+    from .models import ConfigAgente
+    return linea.agente_ia if linea.agente_ia_id else ConfigAgente.unico()
+
+
+def agente_de_embudo(embudo):
+    """El agente que trabaja en ese embudo. Si hay uno solo, es ese aunque el embudo sea otro."""
+    from .models import ConfigAgente
+    return ConfigAgente.objects.filter(embudo=embudo).first() or ConfigAgente.unico()
+
+
+def embudo_exclusivo(linea):
+    """Con varios agentes, el embudo del que atiende la línea. None = una sola marca, no hay nada que separar."""
+    from .models import ConfigAgente
+    if linea is None or not linea.agente_ia_activo or not habilitado() or ConfigAgente.unico():
+        return None
+    agente = agente_de_linea(linea)
+    return agente.embudo if agente else None
+
+
+def oportunidad_de(contacto, linea):
+    """
+    La oportunidad activa que corresponde a un chat de esa línea. Si la persona está en los embudos de dos agentes,
+    la del agente de la línea; nunca la de otro agente.
+    """
+    if contacto is None:
+        return None
+    from apps.crm.services import oportunidad_activa_de
+    embudo = embudo_exclusivo(linea)
+    if embudo is None:
+        return oportunidad_activa_de(contacto)
+    propia = oportunidad_activa_de(contacto, embudo)
+    if propia:
+        return propia
+    from apps.crm.models import Oportunidad
+    from .models import ConfigAgente
+    ajenos = ConfigAgente.objects.exclude(embudo=None).values('embudo')
+    return (Oportunidad.objects.filter(contacto=contacto, estado__in=Oportunidad.ESTADOS_ACTIVOS)
+            .exclude(embudo__in=ajenos).order_by('-ultima_actividad_at').first())
+
+
+def lineas_del_embudo(embudo):
+    """Con varios agentes, las líneas que pueden escribirle a un lead de ese embudo (None = cualquiera)."""
+    from .models import ConfigAgente
+    if not habilitado() or ConfigAgente.unico():
+        return None
+    agente = ConfigAgente.objects.filter(embudo=embudo).first()
+    return agente.lineas.filter(activa=True) if agente else None
+
+
+def otro_agente_en_contacto(contacto, agente):
+    """Otro agente que ya habla con esta persona: cada lead recibe mensajes de un solo número/marca."""
+    from django.db.models import Q
+    from apps.whatsapp.models import Conversacion
+    conv = (Conversacion.objects.filter(contacto=contacto, linea__agente_ia__isnull=False)
+            .exclude(linea__agente_ia=agente).filter(Q(bot_activo=True) | Q(ultimo_mensaje_at__isnull=False))
+            .select_related('linea__agente_ia').first())
+    return conv.linea.agente_ia if conv else None
+
+
 def al_recibir(conv, mensaje):
     """Llamado al registrar un entrante. Programa la respuesta del agente (y la transcripción de audios)."""
     if not habilitado():
@@ -24,10 +89,10 @@ def al_recibir(conv, mensaje):
     msg_pk, conv_pk = mensaje.pk, conv.pk
     if mensaje.tipo == Mensaje.TIPO_AUDIO and disponible():
         transaction.on_commit(lambda: tasks.transcribir.delay(msg_pk))
-    if not (conv.linea.agente_ia_activo and conv.bot_activo):
-        return False
-    from .models import ConfigAgente
-    demora = ConfigAgente.get().demora_segundos
+    agente = agente_de_linea(conv.linea) if conv.bot_activo else None
+    if agente is None or not agente.activo:
+        return False  # con el agente apagado sigue el bot de n8n, si la línea lo tiene
+    demora = agente.demora_segundos
     transaction.on_commit(lambda: tasks.atender.apply_async((conv_pk, msg_pk), countdown=demora))
     return True
 
@@ -55,15 +120,20 @@ def iniciar_chat(oportunidad, objetivo='', destinatario_difusion=None, adjunto=N
     from apps.whatsapp import services as wa
     from apps.whatsapp.models import Conversacion
     from . import lineas, tasks
-    from .models import ConfigAgente
     if not habilitado():
         return False, 'El módulo Agente IA no está habilitado.', False
-    if not ConfigAgente.get().activo:
-        return False, 'El agente está apagado.', False
+    agente = agente_de_embudo(oportunidad.embudo)
+    if agente is None:
+        return False, f'Ningún agente trabaja en el embudo "{oportunidad.embudo}".', False
+    if not agente.activo:
+        return False, f'El agente {agente} está apagado.', False
     contacto = oportunidad.contacto
     if not contacto.puede_recibir_mensajes:
         return False, 'El contacto no acepta mensajes.', False
-    linea = lineas.elegir_para_iniciar(contacto)
+    otro = otro_agente_en_contacto(contacto, agente)
+    if otro is not None:
+        return False, f'Ya está en contacto con el agente {otro}.', False
+    linea = lineas.elegir_para_iniciar(contacto, agente)
     if linea is None:
         return False, 'Sin cupo hoy en las líneas del agente: se reintenta mañana.', True
     conv = wa.conversacion_para_contacto(contacto, linea)

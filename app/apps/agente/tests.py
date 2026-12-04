@@ -267,7 +267,7 @@ class ProspeccionYLineasTests(AgenteBase):
                                           agente_ia_activo=True, estado='conectada')
         caida = LineaWhatsApp.objects.create(nombre='Agente 3', proveedor='evolution', telefono='5491140000003',
                                              agente_ia_activo=True, estado='desconectada')
-        e = EnlaceRotativo.objects.create(nombre='Meta', mensaje='Hola, quiero info')
+        e = EnlaceRotativo.objects.create(agente=self.cfg, nombre='Meta', mensaje='Hola, quiero info')
         anon = Client()
         destinos = [anon.get(f'/w/{e.slug}/')['Location'] for _ in range(4)]
         self.assertEqual(destinos[0], 'https://wa.me/5491140000001?text=Hola%2C%20quiero%20info')
@@ -650,7 +650,7 @@ class MetricasTests(AgenteBase):
         self.assertEqual(r.status_code, 200)
 
         desde = timezone.now() - timedelta(days=1)
-        m = metricas.mensajes(desde)
+        m = metricas.mensajes(desde, self.cfg)
         self.assertEqual((m['proactivos']['total'], m['proactivos']['leidos'], m['proactivos']['respondidos']), (1, 1, 1))
         self.assertEqual(m['respuestas']['total'], 1)
         pasos = dict((e, n) for e, n, _ in metricas.embudo(desde, self.cfg))
@@ -659,7 +659,7 @@ class MetricasTests(AgenteBase):
         self.assertEqual(pasos['Dio: DNI'], 1)
         self.assertEqual(pasos['Aptos (derivados al closer)'], 1)
         self.assertEqual(pasos['Ventas cerradas por el closer'], 1)
-        conv_ = metricas.conversiones(desde, Decimal('2'))
+        conv_ = metricas.conversiones(desde, Decimal('2'), self.cfg)
         self.assertEqual((conv_['derivados'], conv_['ventas'], conv_['tasa']), (1, 1, 100))
         r = self.web.get('/agente/registro/')
         self.assertContains(r, 'Embudo de la conversación')

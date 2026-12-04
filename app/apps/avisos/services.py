@@ -25,8 +25,8 @@ def disparar(evento, oportunidad=None, conv=None, motivo='', linea=None, evento_
 
 def _disparar(evento, op, conv, motivo, linea, evento_nombre):
     if op is None and conv is not None and conv.contacto_id:
-        from apps.crm.services import oportunidad_activa_de
-        op = oportunidad_activa_de(conv.contacto)
+        from apps.whatsapp.services import oportunidad_de_chat
+        op = oportunidad_de_chat(conv)
     reglas = ReglaAviso.objects.filter(activa=True, evento=evento).prefetch_related('usuarios').select_related('linea')
     n = 0
     for r in reglas:
@@ -145,8 +145,8 @@ def revisar_sin_atender(ahora=None):
             clave = f'aviso_sa_{r.pk}_{conv.pk}_{int(conv.ultimo_entrante_at.timestamp())}'
             if not cache.add(clave, 1, 60 * 60 * 48):
                 continue
-            from apps.crm.services import oportunidad_activa_de
-            op = oportunidad_activa_de(conv.contacto) if conv.contacto_id else None
+            from apps.whatsapp.services import oportunidad_de_chat
+            op = oportunidad_de_chat(conv)
             if r.embudo_id and (op is None or op.embudo_id != r.embudo_id):
                 continue
             minutos = int((ahora - conv.ultimo_entrante_at).total_seconds() // 60)

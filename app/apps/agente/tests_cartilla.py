@@ -91,32 +91,32 @@ class CartillaTests(AgenteBase):
 
     def test_cruza_de_zona_y_filtra_por_plan(self):
         self.subir()
-        r = cartilla.cercanos('La Boca')
+        r = cartilla.cercanos(self.cfg, 'La Boca')
         self.assertIn('CIUDAD DE LA VIDA [CENTRO PROPIO]', r)
         self.assertIn('POLICLINICO AVELLANEDA', r)
-        self.assertNotIn('POLICLINICO AVELLANEDA', cartilla.cercanos('La Boca', plan='Celeste'))
+        self.assertNotIn('POLICLINICO AVELLANEDA', cartilla.cercanos(self.cfg, 'La Boca', plan='Celeste'))
 
     def test_nombres_repetidos(self):
         self.subir()
-        self.assertIn('Desde Avellaneda (Avellaneda)', cartilla.cercanos('avellaneda'))
-        self.assertIn('Desde Canning', cartilla.cercanos('Canning'))  # dos partidos pegados: es el mismo lugar
-        self.assertIn('más de un lugar', cartilla.cercanos('Villa Rosa'))
-        self.assertIn('Desde Villa Rosa (Quilmes)', cartilla.cercanos('Villa Rosa', partido='Quilmes'))
-        self.assertIn('Desde Balvanera', cartilla.cercanos('Once'))
-        self.assertIn('en qué barrio', cartilla.cercanos('Capital Federal'))
-        self.assertIn('en qué barrio o localidad', cartilla.cercanos('La Matanza'))
-        self.assertIn('no hay nada cerca', cartilla.cercanos('Mar del Plata'))
-        self.assertIn('No ubiqué', cartilla.cercanos('Xyzzy'))
+        self.assertIn('Desde Avellaneda (Avellaneda)', cartilla.cercanos(self.cfg, 'avellaneda'))
+        self.assertIn('Desde Canning', cartilla.cercanos(self.cfg, 'Canning'))  # dos partidos pegados: es el mismo lugar
+        self.assertIn('más de un lugar', cartilla.cercanos(self.cfg, 'Villa Rosa'))
+        self.assertIn('Desde Villa Rosa (Quilmes)', cartilla.cercanos(self.cfg, 'Villa Rosa', partido='Quilmes'))
+        self.assertIn('Desde Balvanera', cartilla.cercanos(self.cfg, 'Once'))
+        self.assertIn('en qué barrio', cartilla.cercanos(self.cfg, 'Capital Federal'))
+        self.assertIn('en qué barrio o localidad', cartilla.cercanos(self.cfg, 'La Matanza'))
+        self.assertIn('no hay nada cerca', cartilla.cercanos(self.cfg, 'Mar del Plata'))
+        self.assertIn('No ubiqué', cartilla.cercanos(self.cfg, 'Xyzzy'))
 
     def test_centro_propio_lejos_lo_dice(self):
         self.subir()
-        self.assertIn('con honestidad', cartilla.cercanos('Canning', plan='Celeste'))
+        self.assertIn('con honestidad', cartilla.cercanos(self.cfg, 'Canning', plan='Celeste'))
 
     def test_si_georef_no_responde(self):
         self.subir()
         self.geo.side_effect = cartilla.ErrorGeo('caído')
-        self.assertIn('Desde Bernal', cartilla.cercanos('Bernal'))  # hay un prestador ahí
-        self.assertIn('no está disponible', cartilla.cercanos('Wilde'))
+        self.assertIn('Desde Bernal', cartilla.cercanos(self.cfg, 'Bernal'))  # hay un prestador ahí
+        self.assertIn('no está disponible', cartilla.cercanos(self.cfg, 'Wilde'))
 
     def test_leer_punto(self):
         self.assertEqual(cartilla.leer_punto('-34.7095, -58.2801'), (-34.7095, -58.2801))
@@ -136,8 +136,8 @@ class CartillaTests(AgenteBase):
 
     def test_tipos_y_planes_sin_repetir(self):
         self.subir()
-        self.assertEqual(cartilla.tipos_disponibles(), ['Clinicas'])
-        self.assertEqual(cartilla.planes_disponibles(), ['Blanco', 'Celeste'])
+        self.assertEqual(cartilla.tipos_disponibles(self.cfg), ['Clinicas'])
+        self.assertEqual(cartilla.planes_disponibles(self.cfg), ['Blanco', 'Celeste'])
 
     def test_sin_cartilla_no_hay_herramienta(self):
         claude = ClaudeFalso(respuesta(texto('Hola')))

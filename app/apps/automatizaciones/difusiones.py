@@ -44,12 +44,18 @@ def validar(dif):
     if dif.adjunto and dif.linea_id and dif.linea.es_oficial:
         return f'La línea {dif.linea} es oficial: no puede mandar imágenes en una difusión (solo plantillas aprobadas).'
     if dif.canal == Difusion.CANAL_AGENTE:
-        from apps.agente.models import ConfigAgente
-        from apps.agente.services import habilitado
+        from apps.agente.services import agente_de_embudo, habilitado
+        from apps.crm.models import Embudo
         if not habilitado():
             return 'El módulo Agente IA no está habilitado.'
-        if not ConfigAgente.get().activo:
-            return 'El agente IA está apagado: prendelo en Agente IA → Configuración.'
+        for embudo in list(Embudo.objects.filter(pk__in=dif.destinatarios.values('oportunidad__embudo'))) or [None]:
+            agente = agente_de_embudo(embudo)
+            if agente is None and embudo is None:
+                break  # sin destinatarios: se avisa abajo
+            if agente is None:
+                return f'Ningún agente IA trabaja en el embudo "{embudo}": elegilo en Agente IA → Configuración.'
+            if not agente.activo:
+                return f'El agente IA {agente} está apagado: prendelo en Agente IA → Configuración.'
         if not dif.texto_wa.strip():
             return 'Escribí el objetivo del mensaje para el agente.'
     if not dif.destinatarios.exists():

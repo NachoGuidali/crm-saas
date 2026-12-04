@@ -40,7 +40,7 @@
     btn.disabled = true;
     const pensando = nota('El agente está escribiendo…');
     try {
-      const d = await CRM.api('/agente/simulador/', {data: {historial, datos, modo}});
+      const d = await CRM.api('/agente/simulador/' + location.search, {data: {historial, datos, modo}});
       pensando.remove();
       d.mensajes.forEach(m => { burbuja('agente', m); historial.push({de: 'agente', texto: m}); });
       d.herramientas.forEach(h => nota(`🔧 ${h.nombre}${h.error ? ' (error)' : ''}`));

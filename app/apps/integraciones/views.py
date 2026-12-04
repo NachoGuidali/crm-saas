@@ -223,8 +223,9 @@ class EnviarWhatsAppView(ApiBase):
                 return self._resp(request, {'error': str(e)}, 409)
             # Que el bot responda es "primera gestión": saca la tarjeta de la etapa inicial ("Nuevo").
             if conv.contacto_id:
-                from apps.crm.services import avanzar_desde_inicial, marcar_primer_contacto, oportunidad_activa_de, tocar
-                op = oportunidad_activa_de(conv.contacto)
+                from apps.crm.services import avanzar_desde_inicial, marcar_primer_contacto, tocar
+                from apps.whatsapp.services import oportunidad_de_chat
+                op = oportunidad_de_chat(conv)
                 if op:
                     tocar(op)
                     if op.sla_desde_at is None:  # ya derivado: el SLA lo frena una persona, no el "te derivo" del bot
@@ -304,8 +305,9 @@ class HandoffView(ApiBase):
         # Agente a cargo: el de la conversación o, si no tiene, el de la oportunidad activa del contacto.
         agente, op = conv.agente, None
         if conv.contacto_id:
-            from apps.crm.services import oportunidad_activa_de, reiniciar_sla_por_derivacion
-            op = oportunidad_activa_de(conv.contacto)
+            from apps.crm.services import reiniciar_sla_por_derivacion
+            from apps.whatsapp.services import oportunidad_de_chat
+            op = oportunidad_de_chat(conv)
             if agente is None and op is not None:
                 agente = op.agente
             reiniciar_sla_por_derivacion(op)

@@ -16,14 +16,20 @@ def _pct(n, base):
     return round(n * 100 / base) if base else 0
 
 
-def mensajes(desde):
+def del_agente(actividades, agente):
+    """Actividades de un agente: con varios, las de su embudo."""
+    from .models import ConfigAgente
+    return actividades.all() if ConfigAgente.unico() else actividades.filter(oportunidad__embudo=agente.embudo_id)
+
+
+def mensajes(desde, agente):
     """Por tipo de turno: cuántos mensajes salieron y qué pasó con ellos. Respondidos = el lead escribió en 48 h."""
     from apps.whatsapp.models import Mensaje as M
     salida = {}
     grupos = {'proactivos': [TurnoAgente.MODO_INICIO, TurnoAgente.MODO_SEGUIMIENTO],
               'respuestas': [TurnoAgente.MODO_RESPUESTA]}
     for nombre, modos in grupos.items():
-        turnos = TurnoAgente.objects.filter(simulado=False, created_at__gte=desde, modo__in=modos, error='')
+        turnos = TurnoAgente.objects.filter(agente=agente, simulado=False, created_at__gte=desde, modo__in=modos, error='')
         msgs = M.objects.filter(turnos_agente__in=turnos).distinct()
         agg = msgs.aggregate(total=Count('pk', distinct=True),
                              entregados=Count('pk', filter=Q(status__in=[M.STATUS_ENTREGADO, M.STATUS_LEIDO]), distinct=True),
@@ -40,9 +46,10 @@ def mensajes(desde):
     return salida
 
 
-def _contactos(desde):
+def _contactos(desde, agente):
     from apps.crm.models import Contacto
-    ids = (TurnoAgente.objects.filter(simulado=False, created_at__gte=desde, conversacion__contacto__isnull=False)
+    ids = (TurnoAgente.objects.filter(agente=agente, simulado=False, created_at__gte=desde,
+                                      conversacion__contacto__isnull=False)
            .values_list('conversacion__contacto', flat=True).distinct())
     return Contacto.objects.filter(pk__in=ids)
 
@@ -53,11 +60,12 @@ def embudo(desde, config):
     from apps.whatsapp.models import Mensaje as M
     from . import herramientas
     from .models import CAMPOS_BASE_AGENTE
-    contactos = list(_contactos(desde).only('pk', 'datos_extra', *[k for k, _ in CAMPOS_BASE_AGENTE]))
+    contactos = list(_contactos(desde, config).only('pk', 'datos_extra', *[k for k, _ in CAMPOS_BASE_AGENTE]))
     total = len(contactos)
     pasos = [('Atendidos por el agente', total)]
     ids = [c.pk for c in contactos]
-    respondieron = set(M.objects.filter(conversacion__contacto__in=ids, direccion=M.DIR_ENTRANTE)
+    respondieron = set(M.objects.filter(conversacion__contacto__in=ids, direccion=M.DIR_ENTRANTE,
+                                        conversacion__turnos_agente__agente=config)
                        .values_list('conversacion__contacto', flat=True))
     pasos.append(('Respondieron', len(respondieron)))
     base = dict(CAMPOS_BASE_AGENTE)
@@ -71,19 +79,19 @@ def embudo(desde, config):
     if config.leer_recibos:
         pasos.append(('Mandó el recibo', sum(1 for c in contactos if any(
             (c.datos_extra or {}).get(s) not in (None, '') for s, *_ in herramientas.CAMPOS_RECIBO))))
-    aptos = Actividad.objects.filter(contacto__in=ids, texto__startswith='Agente IA derivó') \
+    aptos = del_agente(Actividad.objects, config).filter(contacto__in=ids, texto__startswith='Agente IA derivó') \
         .values('contacto').distinct().count()
     pasos.append(('Aptos (derivados al closer)', aptos))
-    ventas = Actividad.objects.filter(contacto__in=ids, texto__startswith=f'Evento externo "{EVENTO_VENTA}"') \
+    ventas = del_agente(Actividad.objects, config).filter(contacto__in=ids, texto__startswith=f'Evento externo "{EVENTO_VENTA}"') \
         .values('contacto').distinct().count()
     pasos.append(('Ventas cerradas por el closer', ventas))
     return [(etapa, n, _pct(n, total)) for etapa, n in pasos]
 
 
-def conversiones(desde, costo_total):
+def conversiones(desde, costo_total, agente):
     """De los leads derivados en el período: cuántos cerró el closer, cuántos no, y cuántos sin resultado aún."""
     from apps.crm.models import Actividad
-    derivados = set(Actividad.objects.filter(created_at__gte=desde, texto__startswith='Agente IA derivó')
+    derivados = set(del_agente(Actividad.objects, agente).filter(created_at__gte=desde, texto__startswith='Agente IA derivó')
                     .values_list('oportunidad', flat=True))
     derivados.discard(None)
     eventos = Actividad.objects.filter(oportunidad__in=derivados)

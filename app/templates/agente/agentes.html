@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Agente IA · Agentes{% endblock %}
+{% block content %}
+{% include "agente/_tabs.html" %}
+<div class="card mb-3"><div class="card-header">Agentes</div>
+  <div class="table-responsive"><table class="table table-sm align-middle mb-0 small">
+    <thead><tr><th>Agente</th><th>Estado</th><th>Embudo</th><th>Líneas</th><th>Gasto de hoy</th><th></th></tr></thead>
+    <tbody>{% for x in agentes %}<tr>
+      <td><a href="{% url 'agente:config' %}?agente={{ x.a.pk }}"><b>{{ x.a }}</b></a></td>
+      <td><span class="chip {% if x.a.activo %}ok{% else %}danger{% endif %}">{% if x.a.activo %}Prendido{% else %}Apagado{% endif %}</span></td>
+      <td>{{ x.a.embudo|default:"⚠ sin elegir" }}</td>
+      <td>{% for l in x.lineas %}{{ l.nombre }}{% if l.reserva %} (reserva){% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">ninguna</span>{% endfor %}</td>
+      <td class="text-nowrap">US$ {{ x.gasto|floatformat:2 }} de {{ x.a.presupuesto_diario }}</td>
+      <td class="text-end">{% if agentes|length > 1 %}<form method="post" onsubmit="return confirm('¿Borrar el agente {{ x.a|escapejs }}? Se borran su guion, documentos, cartilla y links. Los leads y los chats quedan.')">{% csrf_token %}<input type="hidden" name="accion" value="borrar"><input type="hidden" name="borrar" value="{{ x.a.pk }}"><button class="btn btn-link btn-sm text-danger p-0">Borrar</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody></table></div></div>
+
+<div class="card"><div class="card-header">Nuevo agente</div><div class="card-body small">
+  <p class="muted">Para vender otra marca o producto desde otro número. Cada agente tiene su guion, conocimiento, cartilla, líneas, presupuesto y resultados, y trabaja <b>solo en su embudo</b>. Las API keys son compartidas.</p>
+  {% if sin_embudo %}<div class="alert alert-warning py-2 mb-0">Primero elegí el embudo de <a href="{% url 'agente:config' %}?agente={{ sin_embudo.0.pk }}">{{ sin_embudo.0 }}</a> en Configuración.</div>
+  {% elif not embudos %}<div class="alert alert-warning py-2 mb-0">Todos los embudos ya tienen agente: creá otro embudo primero.</div>
+  {% else %}<form method="post" class="row g-2 align-items-end">{% csrf_token %}
+    <div class="col-md-3"><label class="form-label">Nombre</label><input name="nombre" maxlength="60" required class="form-control" placeholder="Ej. Clara"></div>
+    <div class="col-md-4"><label class="form-label">Marca que representa</label><input name="empresa" maxlength="120" class="form-control" placeholder="Ej. DoctoRed"></div>
+    <div class="col-md-3"><label class="form-label">Embudo</label><select name="embudo" required class="form-select"><option value="">Elegir…</option>{% for e in embudos %}<option value="{{ e.pk }}">{{ e }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><button class="btn btn-primary w-100">Crear</button></div>
+  </form>{% endif %}
+  <ul class="muted mt-3 mb-0"><li>Las difusiones y automatizaciones usan solas el agente del embudo de cada lead.</li>
+    <li>Un agente no le escribe primero a alguien que ya habla con otro agente. Si la persona escribe al otro número, ese agente le contesta.</li></ul>
+</div></div>
+{% endblock %}

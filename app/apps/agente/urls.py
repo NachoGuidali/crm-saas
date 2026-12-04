@@ -6,6 +6,7 @@ app_name = 'agente'
 
 urlpatterns = [
     path('', views.ConfigView.as_view(), name='config'),
+    path('agentes/', views.AgentesView.as_view(), name='agentes'),
     path('conocimiento/', views.ConocimientoView.as_view(), name='conocimiento'),
     path('conocimiento/nuevo/', views.DocumentoView.as_view(), name='documento_nuevo'),
     path('conocimiento/<int:pk>/', views.DocumentoView.as_view(), name='documento'),

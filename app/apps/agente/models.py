@@ -47,7 +47,10 @@ CAMPOS_BASE_AGENTE = [
 
 
 class ConfigAgente(models.Model):
-    """Una sola fila por cliente."""
+    """
+    Un agente: su marca, guion, conocimiento, embudo y líneas. Con más de uno, cada agente trabaja solo en su embudo
+    (ver services.agente_de_linea / agente_de_embudo). Las API keys se guardan en el principal y las usan todos.
+    """
     activo = models.BooleanField(default=False, help_text='Interruptor general: apagado, el agente no responde a nadie.')
     nombre = models.CharField(max_length=60, default='Clara', verbose_name='Nombre del agente')
     empresa = models.CharField(max_length=120, blank=True, verbose_name='Empresa / marca que representa')
@@ -131,15 +134,23 @@ class ConfigAgente(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_name = 'Configuración del agente IA'
+        ordering = ['pk']
+        verbose_name = 'Agente IA'
 
     def __str__(self):
-        return f'Agente {self.nombre}'
+        return f'{self.nombre} · {self.empresa}' if self.empresa else self.nombre
 
     @classmethod
     def get(cls):
+        """El agente principal (el primero). Se crea solo."""
         obj = cls.objects.first()
         return obj or cls.objects.create()
+
+    @classmethod
+    def unico(cls):
+        """El agente, si hay uno solo. None si hay varios (hay que saber cuál corresponde)."""
+        dos = list(cls.objects.all()[:2])
+        return None if len(dos) == 2 else (dos[0] if dos else cls.get())
 
     @property
     def proveedor(self):
@@ -152,6 +163,7 @@ class ConfigAgente(models.Model):
 
 class DocumentoAgente(models.Model):
     """Información que el agente conoce (planes, coberturas, requisitos, FAQ, objeciones)."""
+    agente = models.ForeignKey(ConfigAgente, on_delete=models.CASCADE, related_name='documentos')
     titulo = models.CharField(max_length=150)
     texto = models.TextField(blank=True, help_text='Texto que lee el agente. Si subís un archivo, se completa solo.')
     archivo = models.FileField(upload_to='agente/documentos/', blank=True)
@@ -177,6 +189,7 @@ class Prestador(models.Model):
         (APROX, 'Solo el centro de la localidad'), (MANUAL, 'Corregida a mano'), (SIN, 'Sin ubicar')]
     A_REVISAR = (DUDOSA, APROX, SIN)
 
+    agente = models.ForeignKey(ConfigAgente, on_delete=models.CASCADE, related_name='prestadores')
     nombre = models.CharField(max_length=200)
     tipo = models.CharField(max_length=100, blank=True)
     direccion = models.CharField(max_length=200, blank=True)
@@ -223,6 +236,7 @@ class TurnoAgente(models.Model):
     MODO_SEGUIMIENTO = 'seguimiento'
     MODO_CHOICES = [(MODO_RESPUESTA, 'Respuesta'), (MODO_INICIO, 'Primer contacto'), (MODO_SEGUIMIENTO, 'Seguimiento')]
 
+    agente = models.ForeignKey(ConfigAgente, null=True, blank=True, on_delete=models.SET_NULL, related_name='turnos')
     conversacion = models.ForeignKey('whatsapp.Conversacion', null=True, blank=True, on_delete=models.CASCADE,
                                      related_name='turnos_agente')
     oportunidad = models.ForeignKey('crm.Oportunidad', null=True, blank=True, on_delete=models.SET_NULL,
@@ -270,12 +284,13 @@ def _slug():
 
 class EnlaceRotativo(models.Model):
     """Link para anuncios que reparte a los leads entre las líneas activas (si bloquean una, sigue con las otras)."""
+    agente = models.ForeignKey(ConfigAgente, on_delete=models.CASCADE, related_name='enlaces')
     nombre = models.CharField(max_length=100, help_text='Ej: "Campaña Meta noviembre".')
     slug = models.SlugField(max_length=40, unique=True, default=_slug)
     mensaje = models.CharField(max_length=300, blank=True, verbose_name='Mensaje precargado',
                                help_text='Lo que el lead ve escrito al abrir WhatsApp. Ej: "Hola, quiero info de los planes".')
     lineas = models.ManyToManyField('whatsapp.LineaWhatsApp', blank=True, related_name='+',
-                                    help_text='Vacío = todas las líneas con el agente prendido.')
+                                    help_text='Vacío = todas las líneas de ese agente.')
     clics = models.PositiveIntegerField(default=0)
     activo = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

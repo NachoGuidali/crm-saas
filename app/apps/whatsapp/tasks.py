@@ -54,10 +54,10 @@ def enviar_mensaje_task(self, mensaje_id):
 
 def _registrar_actividad_automatica(mensaje):
     from apps.crm.models import Actividad
-    from apps.crm.services import oportunidad_activa_de
+    from .services import oportunidad_de_chat
     contacto = mensaje.conversacion.contacto
     Actividad.objects.create(
-        contacto=contacto, oportunidad=oportunidad_activa_de(contacto), tipo=Actividad.TIPO_WHATSAPP,
+        contacto=contacto, oportunidad=oportunidad_de_chat(mensaje.conversacion), tipo=Actividad.TIPO_WHATSAPP,
         texto=f'Mensaje automático enviado por {mensaje.conversacion.linea}:\n{mensaje.contenido[:500]}',
     )
 

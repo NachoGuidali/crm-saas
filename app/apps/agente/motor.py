@@ -16,7 +16,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from . import herramientas
-from .models import ConfigAgente, DocumentoAgente, Prestador, TurnoAgente
+from .models import ConfigAgente, TurnoAgente
 
 logger = logging.getLogger('apps.agente')
 
@@ -107,12 +107,12 @@ def instrucciones(config):
             'conceptos extra, CUIL, empleador y antigüedad. Si es de aguinaldo, pedí el de un mes normal; si no se lee, '
             'pedí otra foto. No le repitas al lead su CUIL ni su sueldo en el chat: solo confirmale que lo recibiste. '
             'Vos no validás si le alcanza el aporte: eso lo confirma el asesor.')
-    if Prestador.objects.exists():
+    if config.prestadores.exists():
         partes.append(
             '## Prestadores cercanos\nCuando el lead pregunte qué tiene cerca (o te diga dónde vive y venga al caso), usá '
             'buscar_prestadores_cercanos y respondé con lo que devuelve: ese orden por distancia vale más que las zonas de '
             'la cartilla. Si te pide aclarar el partido o el barrio, preguntáselo. Mandá el link del mapa solo si lo quiere.')
-    docs = DocumentoAgente.objects.filter(activo=True).exclude(texto='')
+    docs = config.documentos.filter(activo=True).exclude(texto='')
     if docs:
         partes.append('## Información del producto\n' + '\n\n'.join(f'### {d.titulo}\n{d.texto.strip()}' for d in docs))
     return '\n\n'.join(partes)
@@ -285,7 +285,7 @@ def pensar(ctx, mensajes, cliente=None):
     """Corre el ciclo herramienta→respuesta. Devuelve Resultado con los textos a mandar."""
     cfg = ctx.config
     from apps.firmas import services as firmas_srv
-    enviables = list(DocumentoAgente.objects.filter(activo=True, enviable=True).exclude(archivo=''))
+    enviables = list(cfg.documentos.filter(activo=True, enviable=True).exclude(archivo=''))
     formularios = []
     if firmas_srv.habilitado():
         from apps.firmas.models import FormularioFirma
@@ -411,10 +411,10 @@ def partir(textos):
 
 # ── Turno real sobre un chat de WhatsApp ───────────────────────────────────
 
-def gasto_hoy():
+def gasto_hoy(agente):
     from django.db.models import Sum
     inicio = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-    return TurnoAgente.objects.filter(created_at__gte=inicio).aggregate(s=Sum('costo'))['s'] or Decimal(0)
+    return TurnoAgente.objects.filter(agente=agente, created_at__gte=inicio).aggregate(s=Sum('costo'))['s'] or Decimal(0)
 
 
 def puede_atender(conv, config):
@@ -422,31 +422,31 @@ def puede_atender(conv, config):
     from . import services
     if not services.habilitado():
         return False, 'Módulo apagado'
+    if config is None or not conv.linea.activa:
+        return False, 'Ningún agente atiende esta línea'
     if not config.activo:
         return False, 'Agente apagado'
-    if not conv.linea.activa or not conv.linea.agente_ia_activo:
-        return False, 'El agente no está prendido en esta línea'
     if not conv.bot_activo:
         return False, 'El chat lo atiende una persona'
     if conv.contacto_id and not conv.contacto.puede_recibir_mensajes:
         return False, 'Contacto bloqueado (no contactar / teléfono inválido)'
-    if gasto_hoy() >= config.presupuesto_diario:
+    if gasto_hoy(config) >= config.presupuesto_diario:
         return False, 'Se llegó al tope de gasto del día'
     return True, ''
 
 
 def atender(conv, modo=TurnoAgente.MODO_RESPUESTA, motivo='', adjunto=None):
     """Un turno del agente en un chat real. Devuelve el TurnoAgente (o None si no correspondía)."""
-    from apps.crm.services import oportunidad_activa_de
     from apps.whatsapp import services as wa
-    config = ConfigAgente.get()
+    from .services import agente_de_linea, oportunidad_de
+    config = agente_de_linea(conv.linea)
     ok, por_que = puede_atender(conv, config)
     if not ok:
         logger.info('Agente IA no atiende conv %s: %s', conv.pk, por_que)
         return None
     turnos = TurnoAgente.objects.filter(conversacion=conv, simulado=False, error='').count()
     contacto = conv.contacto
-    op = oportunidad_activa_de(contacto) if contacto else None
+    op = oportunidad_de(contacto, conv.linea)
     ctx = Contexto(config=config, conv=conv, contacto=contacto, oportunidad=op)
     if turnos >= config.max_turnos:
         herramientas.ejecutar(ctx, 'pedir_ayuda_humano', {'motivo': f'Se llegó al máximo de {config.max_turnos} respuestas del agente.'})
@@ -457,7 +457,7 @@ def atender(conv, modo=TurnoAgente.MODO_RESPUESTA, motivo='', adjunto=None):
             herramientas._mover(ctx, config.etapa_calificando)
 
     inicio = time.monotonic()
-    turno = TurnoAgente(conversacion=conv, oportunidad=op, modo=modo, modelo=config.modelo)
+    turno = TurnoAgente(agente=config, conversacion=conv, oportunidad=op, modo=modo, modelo=config.modelo)
     try:
         mensajes = armar_mensajes(historial_de(conv), contexto_lead(ctx, modo, motivo))
         res = pensar(ctx, mensajes)

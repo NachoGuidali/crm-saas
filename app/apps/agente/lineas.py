@@ -6,7 +6,7 @@ import logging
 import re
 
 from django.core.cache import cache
-from django.db.models import Q
+from django.db.models import F, Q
 from datetime import timedelta
 
 from django.utils import timezone
@@ -19,15 +19,21 @@ CAL_PASO = 10
 CAL_TOPE_SIN_MAX = 200
 
 
-def lineas_del_agente():
+def _de(agente):
+    """Filtro de las líneas de un agente. Con un solo agente, también las que no tienen ninguno asignado."""
+    from .models import ConfigAgente
+    return Q(agente_ia=agente) | Q(agente_ia=None) if ConfigAgente.unico() else Q(agente_ia=agente)
+
+
+def lineas_del_agente(agente):
     from apps.whatsapp.models import LineaWhatsApp as L
-    return L.objects.filter(activa=True, agente_ia_activo=True, reserva=False)
+    return L.objects.filter(_de(agente), activa=True, agente_ia_activo=True, reserva=False)
 
 
-def utilizables(qs=None):
+def utilizables(agente, qs=None):
     """Las que pueden recibir o iniciar chats ahora: conectadas y con número cargado (para wa.me)."""
     from apps.whatsapp.models import LineaWhatsApp as L
-    qs = lineas_del_agente() if qs is None else qs.filter(activa=True, reserva=False)
+    qs = lineas_del_agente(agente) if qs is None else qs.filter(activa=True, reserva=False)
     return [l for l in qs.order_by('orden', 'pk')
             if l.proveedor == L.PROV_DEMO or l.estado == L.ESTADO_CONECTADA]
 
@@ -38,8 +44,9 @@ def numero_wa(linea):
 
 def elegir_para_enlace(enlace):
     """Siguiente línea en ronda (round-robin) entre las del enlace que están conectadas y tienen número."""
-    qs = enlace.lineas.all() if enlace.lineas.exists() else None
-    candidatas = [l for l in utilizables(qs) if numero_wa(l)]
+    propias = enlace.lineas.filter(_de(enlace.agente))  # por si una línea pasó a otro agente
+    qs = propias if propias.exists() else None
+    candidatas = [l for l in utilizables(enlace.agente, qs) if numero_wa(l)]
     if not candidatas:
         return None
     clave = f'agente_rr_{enlace.pk}'
@@ -86,13 +93,13 @@ def iniciados_hoy(linea):
     return max(escritos, cache.get(_clave_reservas(linea), 0) or 0)
 
 
-def elegir_para_iniciar(contacto):
+def elegir_para_iniciar(contacto, agente):
     """
     Línea para que el agente le escriba primero a un contacto: la del chat que ya tiene (si sigue en servicio);
     si no, la que tenga más cupo libre hoy. None si todas llegaron al tope.
     """
     from apps.whatsapp.models import Conversacion
-    disponibles = utilizables()
+    disponibles = utilizables(agente)
     if not disponibles:
         return None
     conv = (Conversacion.objects.filter(contacto=contacto, linea__in=disponibles)
@@ -116,12 +123,16 @@ def linea_caida(linea):
     from apps.users.models import User
     from apps.users.services import notificar
     from apps.whatsapp.models import LineaWhatsApp as L
-    if not (linea.agente_ia_activo and not linea.reserva):
+    from .services import agente_de_linea
+    agente = agente_de_linea(linea)
+    if agente is None or linea.reserva:
         return None
-    reemplazo = (L.objects.filter(activa=True, reserva=True, estado=L.ESTADO_CONECTADA)
-                 .exclude(pk=linea.pk).order_by('orden', 'pk').first())
+    # Primero una reserva propia; si no, una sin asignar. Nunca la de otro agente (es otra marca).
+    reemplazo = (L.objects.filter(Q(agente_ia=agente) | Q(agente_ia=None), activa=True, reserva=True,
+                                  estado=L.ESTADO_CONECTADA)
+                 .exclude(pk=linea.pk).order_by(F('agente_ia').asc(nulls_last=True), 'orden', 'pk').first())
     if reemplazo:
-        L.objects.filter(pk=reemplazo.pk).update(reserva=False, agente_ia_activo=True)
+        L.objects.filter(pk=reemplazo.pk).update(reserva=False, agente_ia_activo=True, agente_ia=agente)
     cuerpo = (f'Entró en servicio la línea de reserva "{reemplazo}".' if reemplazo
               else 'No hay líneas de reserva conectadas: revisá y conectá otra.')
     rescatados = rescatar_chats(linea)
@@ -143,14 +154,14 @@ def rescatar_chats(caida):
     Devuelve cuántos se programaron.
     """
     from apps.crm.models import Actividad
-    from apps.crm.services import oportunidad_activa_de
     from apps.whatsapp import services as wa
     from apps.whatsapp.models import Conversacion
-    from .models import ConfigAgente, SeguimientoAgente
-    cfg = ConfigAgente.get()
-    if not cfg.rescatar_chats:
+    from .models import SeguimientoAgente
+    from .services import agente_de_linea, oportunidad_de
+    cfg = agente_de_linea(caida)
+    if cfg is None or not cfg.rescatar_chats:
         return 0
-    destinos = [l for l in utilizables() if l.pk != caida.pk]
+    destinos = [l for l in utilizables(cfg) if l.pk != caida.pk]
     if not destinos:
         return 0
     ahora = timezone.now()
@@ -170,7 +181,7 @@ def rescatar_chats(caida):
         SeguimientoAgente.objects.create(conversacion_id=nueva.pk, cuando=proximo[destino.pk], tipo=SeguimientoAgente.TIPO_RESCATE,
                                          motivo=cfg.mensaje_rescate[:300] or 'Retomá la charla desde el número nuevo.')
         proximo[destino.pk] += GAP_RESCATE
-        Actividad.objects.create(contacto=conv.contacto, oportunidad=oportunidad_activa_de(conv.contacto),
+        Actividad.objects.create(contacto=conv.contacto, oportunidad=oportunidad_de(conv.contacto, caida),
                                  tipo=Actividad.TIPO_SISTEMA,
                                  texto=f'Se cayó la línea "{caida}": el agente retoma el chat desde "{destino}".')
         n += 1

@@ -90,6 +90,9 @@ class LineaWhatsApp(models.Model):
     agente_ia_activo = models.BooleanField(
         default=False, verbose_name='Agente IA en esta línea',
         help_text='Las conversaciones nuevas de este número las atiende el agente IA de ventas.')
+    agente_ia = models.ForeignKey(
+        'agente.ConfigAgente', null=True, blank=True, on_delete=models.SET_NULL, related_name='lineas',
+        verbose_name='Qué agente la atiende')
     reserva = models.BooleanField(
         default=False, verbose_name='Línea de reserva',
         help_text='Conectada pero sin usar: entra en servicio sola si se desconecta (o bloquean) otra línea del agente.')

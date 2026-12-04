@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django import forms
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -23,6 +24,21 @@ class ModuloMixin(PermisoRequeridoMixin):
     def dispatch(self, request, *args, **kwargs):
         if not services.habilitado():
             raise Http404('El módulo Agente IA no está habilitado.')
+        if not request.user.is_authenticated:
+            return super().dispatch(request, *args, **kwargs)
+        # Qué agente se está viendo: ?agente= (va en la URL para no guardar en otro si hay dos pestañas abiertas).
+        self.agentes = list(ConfigAgente.objects.select_related('embudo')) or [ConfigAgente.get()]
+        pedido = request.GET.get('agente', '')
+        por_pk = {str(a.pk): a for a in self.agentes}
+        self.cfg = por_pk.get(pedido) or por_pk.get(str(request.session.get('agente_ia', ''))) or self.agentes[0]
+        if len(self.agentes) > 1:
+            if request.method == 'GET' and pedido != str(self.cfg.pk):
+                q = request.GET.copy()
+                q['agente'] = self.cfg.pk
+                return HttpResponseRedirect(f'{request.path}?{q.urlencode()}')
+            if request.session.get('agente_ia') != self.cfg.pk:
+                request.session['agente_ia'] = self.cfg.pk
+        request.agentes_ia, request.agente_ia = self.agentes, self.cfg  # para las pestañas
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -88,6 +104,12 @@ class ConfigForm(forms.ModelForm):
         if not (d.get('mensaje_rescate') or '').strip():
             d['mensaje_rescate'] = ConfigAgente._meta.get_field('mensaje_rescate').default
         emb = d.get('embudo')
+        otros = ConfigAgente.objects.exclude(pk=self.instance.pk)
+        if otros.exists():
+            if emb is None:
+                self.add_error('embudo', 'Con más de un agente, cada uno necesita su embudo.')
+            elif otros.filter(embudo=emb).exists():
+                self.add_error('embudo', f'En ese embudo ya trabaja {otros.filter(embudo=emb).first()}.')
         for k in ('etapa_calificando', 'etapa_derivado', 'etapa_pendiente', 'etapa_descartado'):
             if d.get(k) and emb and d[k].embudo_id != emb.pk:
                 self.add_error(k, 'Tiene que ser una etapa del embudo elegido.')
@@ -103,11 +125,10 @@ class ConfigForm(forms.ModelForm):
 
 class ConfigView(ModuloMixin, View):
     def get(self, request):
-        cfg = ConfigAgente.get()
-        return self._render(request, ConfigForm(instance=cfg), cfg)
+        return self._render(request, ConfigForm(instance=self.cfg), self.cfg)
 
     def post(self, request):
-        cfg = ConfigAgente.get()
+        cfg = self.cfg
         form = ConfigForm(request.POST, instance=cfg)
         if request.POST.get('probar') in ('anthropic', 'openai'):
             from .claves import SinClave, clave, probar
@@ -125,12 +146,14 @@ class ConfigView(ModuloMixin, View):
             return self._render(request, form, cfg)
         cfg = form.save(commit=False)
         d = form.cleaned_data
+        cfg.save()
+        titular = ConfigAgente.get()  # las keys son de la empresa: se guardan una sola vez, en el principal
         for prov in ('anthropic', 'openai'):
             if prov in d.get('borrar_keys', []):
-                setattr(cfg, f'{prov}_api_key', '')
+                setattr(titular, f'{prov}_api_key', '')
             elif d.get(f'nueva_{prov}', '').strip():
-                setattr(cfg, f'{prov}_api_key', d[f'nueva_{prov}'].strip())
-        cfg.save()
+                setattr(titular, f'{prov}_api_key', d[f'nueva_{prov}'].strip())
+        titular.save(update_fields=['anthropic_api_key', 'openai_api_key'])
         form.save_m2m()
         if cfg.leer_recibos:
             from .herramientas import asegurar_campos_recibo
@@ -141,10 +164,10 @@ class ConfigView(ModuloMixin, View):
     def _render(self, request, form, cfg):
         from django.conf import settings
         from . import claves
-        pol = claves.politica()
+        pol, titular = claves.politica(), ConfigAgente.get()
         keys = []
         for prov in ('anthropic', 'openai'):
-            propia = getattr(cfg, f'{prov}_api_key')
+            propia = getattr(titular, f'{prov}_api_key')
             keys.append({'prov': prov, 'nombre': claves.NOMBRES[prov], 'campo': form[f'nueva_{prov}'],
                          'propia': f'…{propia[-4:]}' if propia else '', 'plataforma': bool(claves._de_plataforma(prov)),
                          'disponible': claves.disponible(prov, cfg)})
@@ -154,6 +177,69 @@ class ConfigView(ModuloMixin, View):
             'falta_key': not claves.disponible(cfg.proveedor, cfg), 'falta_openai': not claves.disponible('openai', cfg),
             'proveedor_nombre': claves.NOMBRES[cfg.proveedor],
         })
+
+
+class AgentesView(ModuloMixin, View):
+    """Crear o borrar agentes (uno por marca o producto, cada uno con su embudo y sus números)."""
+    HEREDA = ['modelo', 'esfuerzo', 'campos_base', 'demora_segundos', 'max_turnos', 'presupuesto_diario', 'leer_recibos',
+              'rescatar_chats', 'rescate_dias', 'mensaje_rescate']
+
+    def get(self, request):
+        from apps.crm.models import Embudo
+        ocupados = [a.embudo_id for a in self.agentes if a.embudo_id]
+        return render(request, 'agente/agentes.html', {
+            'seccion': 'agente', 'tab': 'agentes', 'cfg': self.cfg, 'agentes': [
+                {'a': a, 'lineas': a.lineas.filter(activa=True), 'gasto': motor.gasto_hoy(a)} for a in self.agentes],
+            'embudos': Embudo.objects.exclude(pk__in=ocupados), 'sin_embudo': [a for a in self.agentes if not a.embudo_id]})
+
+    def post(self, request):
+        return self._borrar(request) if request.POST.get('accion') == 'borrar' else self._crear(request)
+
+    def _crear(self, request):
+        from apps.crm.models import Embudo
+        from apps.whatsapp.models import LineaWhatsApp
+        sin = [a for a in self.agentes if not a.embudo_id]
+        if sin:
+            messages.error(request, f'Primero elegí el embudo de {sin[0]} en Configuración: con más de un agente, cada uno trabaja en el suyo.')
+            return redirect('agente:agentes')
+        pk = request.POST.get('embudo', '')
+        embudo = Embudo.objects.filter(pk=pk).first() if pk.isdigit() else None
+        nombre = request.POST.get('nombre', '').strip()[:60]
+        if embudo is None or not nombre or any(a.embudo_id == embudo.pk for a in self.agentes):
+            messages.error(request, 'Poné el nombre y elegí un embudo que no use otro agente.')
+            return redirect('agente:agentes')
+        base = self.agentes[0]
+        with transaction.atomic():
+            nuevo = ConfigAgente.objects.create(
+                nombre=nombre, empresa=request.POST.get('empresa', '').strip()[:120], embudo=embudo, activo=False,
+                **{k: getattr(base, k) for k in self.HEREDA})
+            if len(self.agentes) == 1:  # con uno solo, las líneas sin asignar eran suyas
+                LineaWhatsApp.objects.filter(agente_ia_activo=True, agente_ia=None).update(agente_ia=base)
+        request.session['agente_ia'] = nuevo.pk
+        messages.success(request, f'Agente {nuevo} creado, apagado. Cargale el guion, el conocimiento y sus líneas, y después prendelo.')
+        return redirect('agente:config')
+
+    def _borrar(self, request):
+        from apps.whatsapp.models import LineaWhatsApp
+        agente = get_object_or_404(ConfigAgente, pk=request.POST.get('borrar'))
+        if len(self.agentes) < 2:
+            messages.error(request, 'Es el único agente: si no lo querés usar, apagalo.')
+            return redirect('agente:agentes')
+        nombre = str(agente)
+        with transaction.atomic():
+            # Sus números quedan sin agente: no pasan solos a otra marca.
+            LineaWhatsApp.objects.filter(agente_ia=agente).update(agente_ia_activo=False, reserva=False)
+            keys = {k: getattr(agente, k) for k in ('anthropic_api_key', 'openai_api_key')}
+            era_titular = agente.pk == self.agentes[0].pk
+            agente.delete()
+            if era_titular:
+                titular = ConfigAgente.get()
+                for k, v in keys.items():
+                    setattr(titular, k, v)
+                titular.save(update_fields=list(keys))
+        request.session.pop('agente_ia', None)
+        messages.success(request, f'Agente {nombre} borrado. Sus líneas quedaron sin agente.')
+        return redirect('agente:agentes')
 
 
 # ── Conocimiento y precios ─────────────────────────────────────────────────
@@ -191,7 +277,7 @@ class ConocimientoView(ModuloMixin, View):
         return self._render(request)
 
     def post(self, request):
-        cfg = ConfigAgente.get()
+        cfg = self.cfg
         accion = request.POST.get('accion')
         try:
             if accion == 'precios_archivo' and request.FILES.get('planilla'):
@@ -211,15 +297,15 @@ class ConocimientoView(ModuloMixin, View):
                 cfg.save(update_fields=['precios_url', 'precios_columnas', 'precios_filas'])
                 messages.success(request, 'Tabla de precios borrada.')
             elif accion == 'doc_borrar':
-                DocumentoAgente.objects.filter(pk=request.POST.get('doc')).delete()
+                cfg.documentos.filter(pk=request.POST.get('doc')).delete()
                 messages.success(request, 'Documento borrado.')
         except conocimiento.ErrorConocimiento as e:
             messages.error(request, str(e))
         return redirect('agente:conocimiento')
 
     def _render(self, request):
-        cfg = ConfigAgente.get()
-        docs = DocumentoAgente.objects.all()
+        cfg = self.cfg
+        docs = cfg.documentos.all()
         total = sum(len(d.texto) for d in docs if d.activo)
         return render(request, 'agente/conocimiento.html', {
             'cfg': cfg, 'docs': docs, 'seccion': 'agente', 'tab': 'conocimiento', 'total_chars': total,
@@ -229,17 +315,18 @@ class ConocimientoView(ModuloMixin, View):
 
 class DocumentoView(ModuloMixin, View):
     def get(self, request, pk=None):
-        doc = get_object_or_404(DocumentoAgente, pk=pk) if pk else None
+        doc = get_object_or_404(self.cfg.documentos, pk=pk) if pk else None
         return render(request, 'agente/documento.html', {'form': DocumentoForm(instance=doc), 'doc': doc,
                                                          'seccion': 'agente', 'tab': 'conocimiento'})
 
     def post(self, request, pk=None):
-        doc = get_object_or_404(DocumentoAgente, pk=pk) if pk else None
+        doc = get_object_or_404(self.cfg.documentos, pk=pk) if pk else None
         form = DocumentoForm(request.POST, request.FILES, instance=doc)
         if not form.is_valid():
             return render(request, 'agente/documento.html', {'form': form, 'doc': doc, 'seccion': 'agente',
                                                              'tab': 'conocimiento'})
         doc = form.save(commit=False)
+        doc.agente = self.cfg
         doc.texto = form.cleaned_data.get('texto', doc.texto)
         doc.save()
         messages.success(request, f'"{doc.titulo}" guardado.')
@@ -253,7 +340,7 @@ class PrestadoresView(ModuloMixin, View):
 
     def get(self, request):
         filtro = request.GET.get('ver', '')
-        qs = Prestador.objects.all()
+        qs = self.cfg.prestadores.all()
         total, revisar = qs.count(), qs.filter(ubicacion__in=Prestador.A_REVISAR).count()
         pendientes = qs.filter(ubicacion=Prestador.PENDIENTE).count()
         if filtro == 'revisar':
@@ -262,13 +349,13 @@ class PrestadoresView(ModuloMixin, View):
         if q:
             qs = qs.filter(Q(nombre__icontains=q) | Q(localidad__icontains=q) | Q(direccion__icontains=q))
         prueba = {k: request.GET.get(k, '').strip() for k in ('localidad', 'partido', 'plan')}
-        planes = cartilla.planes_disponibles()
+        planes = cartilla.planes_disponibles(self.cfg)
         if prueba['plan'] not in planes:
             prueba['plan'] = ''
         return render(request, 'agente/prestadores.html', {
-            'seccion': 'agente', 'tab': 'prestadores', 'cfg': ConfigAgente.get(), 'prestadores': qs[:1000],
+            'seccion': 'agente', 'tab': 'prestadores', 'cfg': self.cfg, 'prestadores': qs[:1000],
             'total': total, 'revisar': revisar, 'pendientes': pendientes, 'filtro': filtro, 'q': q, 'planes': planes,
-            'prueba': prueba, 'resultado': cartilla.cercanos(**prueba) if prueba['localidad'] and total else '',
+            'prueba': prueba, 'resultado': cartilla.cercanos(self.cfg, **prueba) if prueba['localidad'] and total else '',
         })
 
     def post(self, request):
@@ -278,14 +365,14 @@ class PrestadoresView(ModuloMixin, View):
         try:
             if accion == 'importar' and request.FILES.get('planilla'):
                 f = request.FILES['planilla']
-                n, pendientes = cartilla.importar(f.name, f.read())
+                n, pendientes = cartilla.importar(self.cfg, f.name, f.read())
                 messages.success(request, f'Cartilla cargada: {n} prestadores.' + (
                     f' Estoy ubicando {pendientes} en el mapa: actualizá la página en un par de minutos.' if pendientes else ''))
             elif accion == 'punto':
-                p = get_object_or_404(Prestador, pk=request.POST.get('prestador'))
+                p = get_object_or_404(self.cfg.prestadores, pk=request.POST.get('prestador'))
                 lat, lon = cartilla.leer_punto(request.POST.get('punto'))
                 # Mismo lugar cargado varias veces (consultorios + guardia): se corrigen juntos
-                n = Prestador.objects.filter(direccion=p.direccion, localidad=p.localidad, provincia=p.provincia).update(
+                n = self.cfg.prestadores.filter(direccion=p.direccion, localidad=p.localidad, provincia=p.provincia).update(
                     lat=lat, lon=lon, ubicacion=Prestador.MANUAL)
                 messages.success(request, f'Ubicación de "{p.nombre}" corregida{f" ({n} registros)" if n > 1 else ""}.')
                 if request.POST.get('ver') == 'revisar':
@@ -294,7 +381,7 @@ class PrestadoresView(ModuloMixin, View):
                 ubicar_prestadores.delay()
                 messages.success(request, 'Buscando los que faltan: actualizá la página en un par de minutos.')
             elif accion == 'borrar':
-                Prestador.objects.all().delete()
+                self.cfg.prestadores.all().delete()
                 messages.success(request, 'Cartilla borrada: el agente vuelve a usar solo el texto de Conocimiento.')
         except conocimiento.ErrorConocimiento as e:
             messages.error(request, str(e))
@@ -312,8 +399,9 @@ class LineasView(ModuloMixin, View):
             l.iniciados = lineas.iniciados_hoy(l)
         from core import tenancy
         return render(request, 'agente/lineas.html', {
-            'lineas': lista, 'enlaces': EnlaceRotativo.objects.prefetch_related('lineas'), 'seccion': 'agente',
-            'tab': 'lineas', 'base': tenancy.url_sitio(),
+            'lineas': lista, 'enlaces': self.cfg.enlaces.prefetch_related('lineas'), 'seccion': 'agente',
+            'lineas_enlace': [l for l in lista if len(self.agentes) == 1 or l.agente_ia_id == self.cfg.pk],
+            'tab': 'lineas', 'cfg': self.cfg, 'base': tenancy.url_sitio(),
         })
 
     def post(self, request):
@@ -321,7 +409,15 @@ class LineasView(ModuloMixin, View):
         accion = request.POST.get('accion')
         if accion == 'linea':
             l = get_object_or_404(LineaWhatsApp, pk=request.POST.get('linea'))
-            l.agente_ia_activo = bool(request.POST.get('agente_ia_activo'))
+            if len(self.agentes) > 1:
+                l.agente_ia = next((a for a in self.agentes if str(a.pk) == request.POST.get('agente_ia')), None)
+                l.agente_ia_activo = l.agente_ia is not None
+            else:
+                l.agente_ia_activo = bool(request.POST.get('agente_ia_activo'))
+                l.agente_ia = self.cfg if l.agente_ia_activo or request.POST.get('reserva') else None
+            saco_n8n = l.agente_ia_activo and l.bot_n8n_activo
+            if saco_n8n:
+                l.bot_n8n_activo = False  # uno u otro: si no, contestan los dos
             l.reserva = bool(request.POST.get('reserva'))
             l.max_salientes_dia = max(int(request.POST.get('max_salientes_dia') or 0), 0)
             cal = request.POST.get('calentamiento')
@@ -329,10 +425,12 @@ class LineasView(ModuloMixin, View):
                 l.calentamiento_inicio = timezone.localdate()
             elif not cal:
                 l.calentamiento_inicio = None
-            l.save(update_fields=['agente_ia_activo', 'reserva', 'max_salientes_dia', 'calentamiento_inicio'])
-            messages.success(request, f'Línea "{l}" actualizada.')
+            l.save(update_fields=['agente_ia_activo', 'agente_ia', 'bot_n8n_activo', 'reserva', 'max_salientes_dia', 'calentamiento_inicio'])
+            messages.success(request, f'Línea "{l}" actualizada.' + (
+                ' Se apagó el bot de n8n: ahora la atiende el agente.' if saco_n8n else ''))
         elif accion == 'enlace':
-            e = get_object_or_404(EnlaceRotativo, pk=request.POST['enlace']) if request.POST.get('enlace') else EnlaceRotativo()
+            e = (get_object_or_404(self.cfg.enlaces, pk=request.POST['enlace']) if request.POST.get('enlace')
+                 else EnlaceRotativo(agente=self.cfg))
             e.nombre = request.POST.get('nombre', '').strip()[:100] or 'Link'
             e.mensaje = request.POST.get('mensaje', '').strip()[:300]
             e.activo = bool(request.POST.get('activo', '1'))
@@ -340,7 +438,7 @@ class LineasView(ModuloMixin, View):
             e.lineas.set(LineaWhatsApp.objects.filter(pk__in=request.POST.getlist('lineas')))
             messages.success(request, f'Link "{e.nombre}" guardado.')
         elif accion == 'enlace_borrar':
-            EnlaceRotativo.objects.filter(pk=request.POST.get('enlace')).delete()
+            self.cfg.enlaces.filter(pk=request.POST.get('enlace')).delete()
             messages.success(request, 'Link borrado.')
         return redirect('agente:lineas')
 
@@ -369,7 +467,7 @@ class SimuladorView(ModuloMixin, View):
 
     def get(self, request):
         from . import claves
-        cfg = ConfigAgente.get()
+        cfg = self.cfg
         return render(request, 'agente/simulador.html', {'seccion': 'agente', 'tab': 'simulador', 'cfg': cfg,
                                                          'falta_key': not claves.disponible(cfg.proveedor, cfg)})
 
@@ -378,7 +476,7 @@ class SimuladorView(ModuloMixin, View):
         historial = data.get('historial') or []
         datos = data.get('datos') or {}
         modo = data.get('modo') or TurnoAgente.MODO_RESPUESTA
-        cfg = ConfigAgente.get()
+        cfg = self.cfg
         ctx = motor.Contexto(config=cfg, simulado=True, datos=dict(datos))
         msgs = [{'role': 'user' if h.get('de') == 'lead' else 'assistant',
                  'content': [{'type': 'text', 'text': str(h.get('texto', ''))[:4000] or '(vacío)'}]}
@@ -391,7 +489,7 @@ class SimuladorView(ModuloMixin, View):
         except Exception as e:
             return error(f'Error del modelo: {e}')
         partes = motor.partir(res.textos)
-        TurnoAgente.objects.create(modo=modo, modelo=cfg.modelo, respuesta='\n---\n'.join(partes),
+        TurnoAgente.objects.create(agente=cfg, modo=modo, modelo=cfg.modelo, respuesta='\n---\n'.join(partes),
                                    herramientas=res.herramientas, tokens_entrada=res.usage['entrada'],
                                    tokens_salida=res.usage['salida'], tokens_cache_lectura=res.usage['cache_lectura'],
                                    tokens_cache_escritura=res.usage['cache_escritura'], costo=res.costo,
@@ -406,25 +504,25 @@ class RegistroView(ModuloMixin, View):
     def get(self, request):
         dias = int(request.GET.get('dias') or 7)
         desde = timezone.now() - timedelta(days=dias)
-        reales = TurnoAgente.objects.filter(simulado=False, created_at__gte=desde)
+        from . import metricas
+        cfg = self.cfg
+        reales = cfg.turnos.filter(simulado=False, created_at__gte=desde)
         resumen = reales.aggregate(costo=Sum('costo'), turnos=Count('id'), chats=Count('conversacion', distinct=True),
                                    errores=Count('id', filter=~Q(error='')))
         from apps.crm.models import Actividad
-        acts = Actividad.objects.filter(created_at__gte=desde)
+        acts = metricas.del_agente(Actividad.objects, cfg).filter(created_at__gte=desde)
         derivados = acts.filter(texto__startswith='Agente IA derivó').count()
         descartados = acts.filter(texto__startswith='Agente IA descartó').count()
         humano = acts.filter(texto__startswith='Agente IA pidió').count()
         pendientes = acts.filter(texto__startswith='Agente IA dejó pendiente').count()
         costo = resumen['costo'] or Decimal(0)
-        turnos = (TurnoAgente.objects.filter(created_at__gte=desde, simulado=request.GET.get('sim') == '1')
+        turnos = (cfg.turnos.filter(created_at__gte=desde, simulado=request.GET.get('sim') == '1')
                   .select_related('conversacion__contacto')[:200])
-        from . import metricas
-        cfg = ConfigAgente.get()
         return render(request, 'agente/registro.html', {
-            'mensajes': metricas.mensajes(desde), 'embudo': metricas.embudo(desde, cfg),
-            'conv': metricas.conversiones(desde, costo),
+            'mensajes': metricas.mensajes(desde, cfg), 'embudo': metricas.embudo(desde, cfg),
+            'conv': metricas.conversiones(desde, costo, cfg),
             'seccion': 'agente', 'tab': 'registro', 'dias': dias, 'resumen': resumen, 'costo': costo,
             'derivados': derivados, 'descartados': descartados, 'humano': humano, 'pendientes': pendientes, 'turnos': turnos,
-            'costo_derivado': (costo / derivados) if derivados else None, 'gasto_hoy': motor.gasto_hoy(),
-            'cfg': ConfigAgente.get(), 'sim': request.GET.get('sim') == '1',
+            'costo_derivado': (costo / derivados) if derivados else None, 'gasto_hoy': motor.gasto_hoy(cfg),
+            'cfg': cfg, 'sim': request.GET.get('sim') == '1',
         })

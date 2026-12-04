@@ -192,13 +192,11 @@ def _sincronizar_cliente():
     from .models import ConfigAgente
     if not services.habilitado():
         return
-    cfg = ConfigAgente.objects.exclude(precios_url='').first()
-    if cfg is None:
-        return
-    try:
-        sincronizar_google(cfg)
-    except ErrorConocimiento as e:
-        ConfigAgente.objects.filter(pk=cfg.pk).update(precios_error=str(e)[:300])
+    for cfg in ConfigAgente.objects.exclude(precios_url=''):
+        try:
+            sincronizar_google(cfg)
+        except ErrorConocimiento as e:
+            ConfigAgente.objects.filter(pk=cfg.pk).update(precios_error=str(e)[:300])
 
 
 @shared_task(name='agente.ubicar_prestadores', bind=True, max_retries=5, default_retry_delay=120)
@@ -223,10 +221,10 @@ def enviar_derivacion(self, conv_pk, resumen, motivo):
     """Manda el lead derivado al CRM externo (webhook)."""
     from apps.crm.models import Actividad
     from apps.whatsapp.models import Conversacion
-    from .models import ConfigAgente
-    cfg = ConfigAgente.get()
+    from .services import agente_de_linea, oportunidad_de
     conv = Conversacion.objects.select_related('contacto', 'linea').filter(pk=conv_pk).first()
-    if conv is None or not cfg.derivar_url:
+    cfg = agente_de_linea(conv.linea) if conv else None
+    if cfg is None or not cfg.derivar_url:
         return 'nada que enviar'
     payload = payload_derivacion(conv, resumen, motivo)
     headers = {'Content-Type': 'application/json'}
@@ -241,9 +239,8 @@ def enviar_derivacion(self, conv_pk, resumen, motivo):
     if not ok and self.request.retries < self.max_retries:
         raise self.retry(exc=Exception(detalle))
     if conv.contacto_id:
-        from apps.crm.services import oportunidad_activa_de
         Actividad.objects.create(
-            contacto=conv.contacto, oportunidad=oportunidad_activa_de(conv.contacto), tipo=Actividad.TIPO_SISTEMA,
+            contacto=conv.contacto, oportunidad=oportunidad_de(conv.contacto, conv.linea), tipo=Actividad.TIPO_SISTEMA,
             texto=('Lead enviado al CRM del asesor' if ok else 'No se pudo enviar el lead al CRM del asesor') + f' ({detalle}).')
     return detalle
 
@@ -251,13 +248,14 @@ def enviar_derivacion(self, conv_pk, resumen, motivo):
 def payload_derivacion(conv, resumen, motivo):
     from core import tenancy
     from apps.integraciones.webhooks import url_evento
-    from apps.crm.services import oportunidad_activa_de
     from . import herramientas
     from .models import ConfigAgente
+    from .services import agente_de_linea, oportunidad_de
+    cfg = agente_de_linea(conv.linea) or ConfigAgente.get()
     c = conv.contacto
-    op = oportunidad_activa_de(c) if c else None
+    op = oportunidad_de(c, conv.linea)
     campos = {}
-    for clave, etiqueta, _, _ in herramientas.campos_disponibles(ConfigAgente.get()):
+    for clave, etiqueta, _, _ in herramientas.campos_disponibles(cfg):
         if clave == herramientas.CAMPO_OBSERVACION or c is None:
             continue
         v = getattr(c, clave, None) if hasattr(c, clave) else (c.datos_extra or {}).get(clave)
@@ -268,7 +266,7 @@ def payload_derivacion(conv, resumen, motivo):
         'fecha': timezone.now().isoformat(),
         # Para que el CRM de destino distinga estos leads de los que cargan sus vendedores.
         'canal': 'agente_ia',
-        'canal_detalle': f'Agente IA ({ConfigAgente.get().nombre or "asistente virtual"}) - SupReg',
+        'canal_detalle': f'Agente IA ({cfg.nombre or "asistente virtual"}) - SupReg',
         'lead': {'nombre': c.nombre if c else conv.nombre_mostrar, 'telefono': conv.telefono,
                  'email': c.email if c else '', 'dni': c.dni if c else ''},
         'campos': campos,

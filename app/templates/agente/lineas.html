@@ -8,7 +8,9 @@
     <tbody>{% for l in lineas %}<tr><form method="post">{% csrf_token %}<input type="hidden" name="accion" value="linea"><input type="hidden" name="linea" value="{{ l.pk }}">
       <td><b>{{ l.nombre }}</b><div class="muted">{{ l.telefono|default:"⚠ sin número cargado (no entra en los links)" }} · {{ l.get_proveedor_display }}</div></td>
       <td><span class="chip {% if l.estado == 'conectada' %}ok{% elif l.estado == 'conectando' %}info{% else %}danger{% endif %}">{{ l.get_estado_display }}</span></td>
-      <td><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="agente_ia_activo" {% if l.agente_ia_activo %}checked{% endif %}></div></td>
+      <td>{% if request.agentes_ia|length > 1 %}<select name="agente_ia" class="form-select form-select-sm" style="min-width:150px" aria-label="Agente que atiende la línea"><option value="">— ninguno —</option>{% for a in request.agentes_ia %}<option value="{{ a.pk }}" {% if l.agente_ia_activo and l.agente_ia_id == a.pk or l.reserva and l.agente_ia_id == a.pk %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+        {% else %}<div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="agente_ia_activo" {% if l.agente_ia_activo %}checked{% endif %}></div>{% endif %}
+        {% if l.bot_n8n_activo %}<div class="muted">hoy la atiende el bot de n8n</div>{% endif %}</td>
       <td><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="reserva" {% if l.reserva %}checked{% endif %}></div></td>
       <td><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="calentamiento" {% if l.calentamiento_inicio %}checked{% endif %}></div>{% if l.calentamiento_inicio %}<div class="muted">desde {{ l.calentamiento_inicio|date:"d/m" }}</div>{% endif %}</td>
       <td style="width:120px"><input type="number" min="0" name="max_salientes_dia" value="{{ l.max_salientes_dia }}" class="form-control form-control-sm"></td>
@@ -17,7 +19,7 @@
     </form></tr>{% empty %}<tr><td colspan="8" class="muted text-center py-3">No hay líneas. Creá y conectá líneas en WhatsApp → Líneas.</td></tr>{% endfor %}</tbody>
   </table></div>
   <div class="card-footer small muted">
-    <b>Agente</b>: las conversaciones nuevas de esa línea las atiende el agente. <b>Reserva</b>: conectada pero sin usar; si se cae (o bloquean) una línea del agente, entra sola y te avisa.
+    <b>Agente</b>: las conversaciones de esa línea las atiende ese agente{% if request.agentes_ia|length > 1 %} y los leads que entran por ahí van a su embudo{% endif %} (si tenía el bot de n8n, se apaga). <b>Reserva</b>: conectada pero sin usar; si se cae (o bloquean) una línea del agente, entra sola y te avisa{% if request.agentes_ia|length > 1 %} (solo para el mismo agente){% endif %}.
     <b>Calentamiento</b>: el tope de chats que inicia el agente arranca en 15/día y sube 10 por día hasta el tope de la línea (0 = sin tope; con calentamiento llega hasta 200). Solo cuenta los chats que <i>inicia</i> el agente: responder no tiene tope.
   </div>
 </div>
@@ -30,7 +32,7 @@
       <span class="chip">{{ e.clics }} clics</span>{% if not e.activo %}<span class="chip danger">pausado</span>{% endif %}</div>
     <div class="row g-2"><div class="col-md-3"><input name="nombre" value="{{ e.nombre }}" class="form-control form-control-sm"></div>
       <div class="col-md-5"><input name="mensaje" value="{{ e.mensaje }}" placeholder="Mensaje precargado" class="form-control form-control-sm"></div>
-      <div class="col-md-4 d-flex flex-wrap gap-2">{% for l in lineas %}<label class="d-flex gap-1"><input type="checkbox" class="form-check-input" name="lineas" value="{{ l.pk }}" {% if l in e.lineas.all %}checked{% endif %}> {{ l.nombre }}</label>{% endfor %}</div></div>
+      <div class="col-md-4 d-flex flex-wrap gap-2">{% for l in lineas_enlace %}<label class="d-flex gap-1"><input type="checkbox" class="form-check-input" name="lineas" value="{{ l.pk }}" {% if l in e.lineas.all %}checked{% endif %}> {{ l.nombre }}</label>{% endfor %}</div></div>
     <div class="mt-1 d-flex gap-2"><button class="btn btn-xs btn-outline-primary">Guardar</button>
       <button name="accion" value="enlace_borrar" class="btn btn-xs btn-outline-danger" onclick="return confirm('¿Borrar el link? Los anuncios que lo usen dejan de funcionar.')">Borrar</button></div>
   </form>{% endfor %}

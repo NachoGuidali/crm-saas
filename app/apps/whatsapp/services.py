@@ -68,14 +68,25 @@ def linea_para(contacto=None, oportunidad=None, user=None, preferida=None):
     """Elige por qué línea escribirle a un contacto: la del chat existente, la del embudo o la primera usable."""
     if preferida and preferida.activa:
         return preferida
+    propias = None
+    if oportunidad is not None:  # varios agentes IA (una marca cada uno): no escribirle desde la línea de otra marca
+        from apps.agente.services import lineas_del_embudo
+        propias = lineas_del_embudo(oportunidad.embudo)
     if contacto is not None:
-        conv = (Conversacion.objects.filter(contacto=contacto, linea__activa=True)
-                .select_related('linea').order_by('-ultimo_mensaje_at').first())
+        convs = Conversacion.objects.filter(contacto=contacto, linea__activa=True)
+        if propias is not None:
+            convs = convs.filter(linea__in=propias)
+        conv = (convs.select_related('linea').order_by('-ultimo_mensaje_at').first())
         if conv and (user is None or conv.linea.usable_por(user)):
             return conv.linea
     if oportunidad is not None and oportunidad.embudo.linea_whatsapp_id and oportunidad.embudo.linea_whatsapp.activa:
         return oportunidad.embudo.linea_whatsapp
     qs = LineaWhatsApp.para_usuario(user) if user else LineaWhatsApp.objects.filter(activa=True)
+    if propias is not None:
+        linea = qs.filter(pk__in=propias.filter(reserva=False).values('pk')).first()
+        if linea:
+            return linea
+        qs = qs.filter(agente_ia=None)
     return qs.first()
 
 
@@ -100,6 +111,7 @@ def procesar_mensaje_entrante(linea, msg):
     Registra un mensaje entrante. Idempotente (el proveedor puede reenviar el webhook).
     Si el número no existe en el CRM crea el contacto y, si la línea tiene embudo, la oportunidad.
     """
+    from apps.agente.services import embudo_exclusivo, oportunidad_de
     from apps.crm import services as crm
     from apps.crm.models import Oportunidad
 
@@ -114,16 +126,18 @@ def procesar_mensaje_entrante(linea, msg):
     contacto = conv.contacto or crm.buscar_contacto(msg.telefono)
     if contacto is None or conv_nueva or reabierta:
         datos = {'telefono': msg.telefono, 'nombre': msg.nombre_perfil or f'WhatsApp {msg.telefono}'}
-        if linea.embudo_id and (contacto is None or crm.oportunidad_activa_de(contacto) is None):
+        propio = embudo_exclusivo(linea)  # varios agentes IA: lo que entra por su número va a su embudo
+        embudo = propio or linea.embudo
+        if embudo and (contacto is None or crm.oportunidad_activa_de(contacto, propio) is None):
             from apps.pautas.services import resolver_pauta_whatsapp
             pauta, origen_pauta = resolver_pauta_whatsapp(msg.extra, msg.contenido)
-            res = crm.ingresar_prospecto(datos, linea.embudo, Oportunidad.ORIGEN_WHATSAPP, fuente=linea.nombre,
+            res = crm.ingresar_prospecto(datos, embudo, Oportunidad.ORIGEN_WHATSAPP, fuente=linea.nombre,
                                          origen_pauta=origen_pauta, pauta=pauta)
             contacto, oportunidad = res.contacto, res.oportunidad
         elif contacto is None:
             contacto, _ = crm.upsert_contacto(datos)
     if oportunidad is None and contacto is not None:
-        oportunidad = crm.oportunidad_activa_de(contacto)
+        oportunidad = oportunidad_de(contacto, linea)
 
     agente_id = conv.agente_id or (oportunidad.agente_id if oportunidad and oportunidad.activa else None)
     if agente_id is None and contacto is not None and (oportunidad is None or not oportunidad.activa):
@@ -232,7 +246,7 @@ def enviar_mensaje(conv, usuario=None, texto='', plantilla=None, valores=None, a
 
     if plantilla is not None:
         if valores is None:
-            op = _oportunidad_de(contacto)
+            op = oportunidad_de_chat(conv)
             valores = plantilla.valores_para(contacto, op, usuario)
         contenido, tipo = plantilla.renderizar(valores), Mensaje.TIPO_PLANTILLA
     elif archivo_url:
@@ -263,7 +277,7 @@ def enviar_mensaje(conv, usuario=None, texto='', plantilla=None, valores=None, a
     transaction.on_commit(lambda: _encolar(enviar_mensaje_task, mensaje_id, demora_segundos))
 
     if contacto and usuario and not automatico:
-        op = _oportunidad_de(contacto)
+        op = oportunidad_de_chat(conv)
         if op:
             from apps.crm import services as crm
             crm.tocar(op)
@@ -306,7 +320,7 @@ def reactivar_bots_inactivos(ahora=None):
         for conv in convs:
             reactivar_bot(conv)
             if conv.contacto_id:
-                Actividad.objects.create(contacto=conv.contacto, oportunidad=_oportunidad_de(conv.contacto),
+                Actividad.objects.create(contacto=conv.contacto, oportunidad=oportunidad_de_chat(conv),
                                          tipo=Actividad.TIPO_SISTEMA,
                                          texto=f'Bot reactivado solo: {linea.bot_reactivar_dias} días sin mensajes en el chat.')
             total += 1
@@ -340,7 +354,7 @@ def eliminar_para_todos(msg, usuario=None):
     if conv.contacto_id:
         from apps.crm.models import Actividad
         resumen = (msg.contenido or msg.media_filename or msg.get_tipo_display())[:120]
-        Actividad.objects.create(contacto_id=conv.contacto_id, oportunidad=_oportunidad_de(conv.contacto),
+        Actividad.objects.create(contacto_id=conv.contacto_id, oportunidad=oportunidad_de_chat(conv),
                                  tipo=Actividad.TIPO_WHATSAPP, usuario=usuario,
                                  texto=f'Eliminó para todos un mensaje de WhatsApp: «{resumen}»')
     return msg
@@ -357,11 +371,10 @@ def _encolar(task, mensaje_id, demora):
         Mensaje.objects.filter(pk=mensaje_id).update(status=Mensaje.STATUS_FALLIDO, error=f'Cola no disponible: {e}')
 
 
-def _oportunidad_de(contacto):
-    if contacto is None:
-        return None
-    from apps.crm.services import oportunidad_activa_de
-    return oportunidad_activa_de(contacto)
+def oportunidad_de_chat(conv):
+    """La oportunidad activa de ese chat (con varios agentes IA, la del embudo del agente de la línea)."""
+    from apps.agente.services import oportunidad_de
+    return oportunidad_de(conv.contacto, conv.linea)
 
 
 def enviar_automatico(oportunidad, plantilla=None, texto='', linea=None, accion=None, adjunto=None):

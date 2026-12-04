@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .models import CAMPOS_BASE_AGENTE, Prestador
+from .models import CAMPOS_BASE_AGENTE
 
 logger = logging.getLogger('apps.agente')
 
@@ -131,8 +131,8 @@ def definiciones(config, documentos_enviables, formularios_firma):
              'antiguedad': {'type': 'string', 'description': 'Fecha de ingreso o años de antigüedad.'},
              'revision': {'type': 'string', 'description': 'Qué notaste para el asesor: datos que no coinciden, falta el 3%, etc.'}}))
     from . import cartilla
-    planes, tipos = cartilla.planes_disponibles(), cartilla.tipos_disponibles()
-    if Prestador.objects.exists():
+    planes, tipos = cartilla.planes_disponibles(config), cartilla.tipos_disponibles(config)
+    if config.prestadores.exists():
         tools.append(_tool(
             'buscar_prestadores_cercanos',
             'Busca en el mapa los prestadores de la cartilla más cercanos a donde vive el lead, ordenados por distancia. '
@@ -261,7 +261,7 @@ def _buscar_cercanos(ctx, entrada):
     from . import cartilla
     e = {k: str(entrada.get(k) or '').strip() for k in ('localidad', 'partido', 'direccion', 'plan', 'tipo')}
     ctx.acciones.append(f'Buscó prestadores cerca de {e["localidad"] or "?"}')
-    return cartilla.cercanos(**e)
+    return cartilla.cercanos(ctx.config, **e)
 
 
 def _programar_seguimiento(ctx, entrada):
@@ -448,8 +448,7 @@ def _registrar_recibo(ctx, entrada):
 
 
 def _enviar_documento(ctx, entrada):
-    from .models import DocumentoAgente
-    doc = DocumentoAgente.objects.filter(titulo=entrada.get('documento'), enviable=True, activo=True).first()
+    doc = ctx.config.documentos.filter(titulo=entrada.get('documento'), enviable=True, activo=True).first()
     if doc is None or not doc.archivo:
         return 'Ese documento no está disponible.'
     ctx.acciones.append(f'Envió el documento "{doc.titulo}"')
