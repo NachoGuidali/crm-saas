@@ -394,7 +394,7 @@ class OpenAITests(AgenteBase):
         self.assertEqual(conv.contacto.dni, '30123456')
         req = oa.llamadas[0]
         self.assertEqual((req['model'], req['store'], req['reasoning']), ('gpt-6.1-sol', False, {'effort': 'medium'}))
-        self.assertIn('asistente virtual de ventas de RAS', req['instructions'])
+        self.assertIn('del equipo de ventas de RAS', req['instructions'])
         self.assertEqual(req['input'][-1]['role'], 'developer')  # contexto del lead
         self.assertEqual(req['input'][-2]['content'][0]['type'], 'input_text')
         guardar = next(t for t in req['tools'] if t['name'] == 'guardar_datos')
