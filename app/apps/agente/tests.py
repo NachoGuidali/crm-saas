@@ -328,14 +328,24 @@ class ConocimientoTests(AgenteBase):
                       tool('derivar_a_asesor', {'resumen': 'ok', 'motivo': 'califica'}, 't2')),
             respuesta(texto('Genial Pepe, te contacta un asesor.')))
         with mock.patch('apps.agente.motor._cliente', return_value=claude):
-            r = self.web.post('/agente/simulador/', json.dumps({'historial': [{'de': 'lead', 'texto': 'Soy Pepe'}]}),
-                              content_type='application/json')
-        d = r.json()
+            job = self.web.post('/agente/simulador/', json.dumps({'historial': [{'de': 'lead', 'texto': 'Soy Pepe'}]}),
+                                content_type='application/json').json()['job']
+        d = self.web.get(f'/agente/simulador/?job={job}').json()
+        self.assertEqual(d['estado'], 'listo')
         self.assertEqual(d['mensajes'], ['Genial Pepe, te contacta un asesor.'])
         self.assertEqual((d['datos'], d['resultado']), ({'nombre': 'Pepe'}, 'derivado'))
         self.assertFalse(Mensaje.objects.exists())
         from apps.crm.models import Contacto
         self.assertFalse(Contacto.objects.exists())
+
+    def test_simulador_muestra_el_error_en_vez_de_quedarse_esperando(self):
+        with mock.patch('apps.agente.motor._cliente', side_effect=RuntimeError('overloaded')):
+            job = self.web.post('/agente/simulador/', json.dumps({'historial': [{'de': 'lead', 'texto': 'Hola'}]}),
+                                content_type='application/json').json()['job']
+        d = self.web.get(f'/agente/simulador/?job={job}').json()
+        self.assertEqual(d['estado'], 'error')
+        self.assertIn('overloaded', d['error'])
+        self.assertEqual(self.web.get('/agente/simulador/?job=nada').json()['estado'], 'error')
 
 
 class TranscripcionTests(AgenteBase):

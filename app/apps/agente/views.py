@@ -467,35 +467,48 @@ class SimuladorView(ModuloMixin, View):
 
     def get(self, request):
         from . import claves
+        if request.GET.get('job'):
+            return self.get_job(request)
         cfg = self.cfg
         return render(request, 'agente/simulador.html', {'seccion': 'agente', 'tab': 'simulador', 'cfg': cfg,
                                                          'falta_key': not claves.disponible(cfg.proveedor, cfg)})
 
+    def get_job(self, request):
+        from django.core.cache import cache
+        estado = cache.get(f'agente_sim_{request.GET["job"]}')
+        return ok(**(estado or {'estado': 'error', 'error': 'Se perdió la prueba: mandá el mensaje de nuevo.'}))
+
     def post(self, request):
-        data = json_body(request)
-        historial = data.get('historial') or []
-        datos = data.get('datos') or {}
-        modo = data.get('modo') or TurnoAgente.MODO_RESPUESTA
-        cfg = self.cfg
-        ctx = motor.Contexto(config=cfg, simulado=True, datos=dict(datos))
-        msgs = [{'role': 'user' if h.get('de') == 'lead' else 'assistant',
-                 'content': [{'type': 'text', 'text': str(h.get('texto', ''))[:4000] or '(vacío)'}]}
-                for h in historial[-40:]]
-        mensajes = motor.armar_mensajes(msgs, motor.contexto_lead(ctx, modo, data.get('motivo', '')))
-        try:
-            res = motor.pensar(ctx, mensajes)
-        except motor.ErrorAgente as e:
-            return error(str(e))
-        except Exception as e:
-            return error(f'Error del modelo: {e}')
-        partes = motor.partir(res.textos)
-        TurnoAgente.objects.create(agente=cfg, modo=modo, modelo=cfg.modelo, respuesta='\n---\n'.join(partes),
-                                   herramientas=res.herramientas, tokens_entrada=res.usage['entrada'],
-                                   tokens_salida=res.usage['salida'], tokens_cache_lectura=res.usage['cache_lectura'],
-                                   tokens_cache_escritura=res.usage['cache_escritura'], costo=res.costo,
-                                   request_id=res.request_id, simulado=True)
-        return ok(mensajes=partes, datos=ctx.datos, acciones=ctx.acciones, resultado=ctx.resultado,
-                  herramientas=res.herramientas, costo=str(res.costo), rechazo=res.rechazo)
+        """El agente piensa en segundo plano (puede tardar más que la conexión del navegador); la pantalla consulta."""
+        import uuid
+        from django.core.cache import cache
+        from . import tasks
+        job = uuid.uuid4().hex
+        cache.set(f'agente_sim_{job}', {'estado': 'pensando'}, 900)
+        tasks.simular.delay(job, self.cfg.pk, json_body(request))
+        return ok(job=job)
+
+
+def simular(cfg, data):
+    """Un turno del simulador. Devuelve lo que muestra la pantalla."""
+    historial = data.get('historial') or []
+    modo = data.get('modo') or TurnoAgente.MODO_RESPUESTA
+    ctx = motor.Contexto(config=cfg, simulado=True, datos=dict(data.get('datos') or {}))
+    msgs = [{'role': 'user' if h.get('de') == 'lead' else 'assistant',
+             'content': [{'type': 'text', 'text': str(h.get('texto', ''))[:4000] or '(vacío)'}]}
+            for h in historial[-40:]]
+    mensajes = motor.armar_mensajes(msgs, motor.contexto_lead(ctx, modo, data.get('motivo', '')))
+    inicio = timezone.now()
+    res = motor.pensar(ctx, mensajes)
+    partes = motor.partir(res.textos)
+    TurnoAgente.objects.create(agente=cfg, modo=modo, modelo=cfg.modelo, respuesta='\n---\n'.join(partes),
+                               herramientas=res.herramientas, tokens_entrada=res.usage['entrada'],
+                               tokens_salida=res.usage['salida'], tokens_cache_lectura=res.usage['cache_lectura'],
+                               tokens_cache_escritura=res.usage['cache_escritura'], costo=res.costo,
+                               request_id=res.request_id, simulado=True,
+                               duracion_ms=int((timezone.now() - inicio).total_seconds() * 1000))
+    return {'estado': 'listo', 'mensajes': partes, 'datos': ctx.datos, 'acciones': ctx.acciones,
+            'resultado': ctx.resultado, 'herramientas': res.herramientas, 'costo': str(res.costo), 'rechazo': res.rechazo}
 
 
 # ── Registro y métricas ────────────────────────────────────────────────────

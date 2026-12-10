@@ -279,3 +279,20 @@ def payload_derivacion(conv, resumen, motivo):
                        'url_chat': f'{base}/whatsapp/?conv={conv.pk}',
                        'url_ficha': f'{base}{op.get_absolute_url()}' if op else ''},
     }
+
+
+@shared_task(name='agente.simular')
+def simular(job, cfg_pk, data):
+    """Un turno del simulador, fuera del pedido web: el modelo puede tardar más de lo que espera el navegador."""
+    from .models import ConfigAgente
+    from .motor import ErrorAgente
+    from .views import simular as correr
+    clave = f'agente_sim_{job}'
+    try:
+        cfg = ConfigAgente.objects.get(pk=cfg_pk)
+        cache.set(clave, correr(cfg, data), 900)
+    except ErrorAgente as e:
+        cache.set(clave, {'estado': 'error', 'error': str(e)}, 900)
+    except Exception as e:
+        logger.exception('Simulador del agente %s', cfg_pk)
+        cache.set(clave, {'estado': 'error', 'error': f'Error del modelo: {e}'[:500]}, 900)

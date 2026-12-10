@@ -36,12 +36,25 @@
     document.getElementById('simAcciones').innerHTML = acciones.length ? acciones.map(a => `<div>• ${CRM.esc(a)}</div>`).join('') : '<span class="muted">Ninguna.</span>';
     document.getElementById('simCosto').textContent = costo ? `Costo de esta prueba: US$ ${costo.toFixed(4)}` : '';
   }
+  const url = '/agente/simulador/' + location.search;
+  const espera = ms => new Promise(r => setTimeout(r, ms));
   async function turno(modo) {
     btn.disabled = true;
-    const pensando = nota('El agente está escribiendo…');
+    const pensando = nota('El agente está escribiendo…'), t0 = Date.now();
     try {
-      const d = await CRM.api('/agente/simulador/' + location.search, {data: {historial, datos, modo}});
+      const {job} = await CRM.api(url, {data: {historial, datos, modo}});
+      let d;
+      for (;;) {
+        await espera(1500);
+        const seg = Math.round((Date.now() - t0) / 1000);
+        pensando.textContent = `El agente está escribiendo… (${seg} s)`;
+        d = await CRM.api(url + (location.search ? '&' : '?') + 'job=' + job, {silencioso: true});
+        if (d.estado !== 'pensando') break;
+        if (seg > 240) { d = {estado: 'error', error: 'No respondió en 4 minutos. Revisá que esté corriendo el worker del agente (cola "agente").'}; break; }
+      }
+      if (d.estado === 'error') { pensando.remove(); nota('⚠ ' + d.error); CRM.toast(d.error, 'error'); return; }
       pensando.remove();
+      nota(`Respondió en ${Math.round((Date.now() - t0) / 1000)} s`);
       d.mensajes.forEach(m => { burbuja('agente', m); historial.push({de: 'agente', texto: m}); });
       d.herramientas.forEach(h => nota(`🔧 ${h.nombre}${h.error ? ' (error)' : ''}`));
       if (d.rechazo) nota('⚠ El modelo no quiso responder: en un chat real pasaría a una persona.');
