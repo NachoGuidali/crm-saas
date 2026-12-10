@@ -320,8 +320,19 @@ def pensar(ctx, mensajes, cliente=None):
             usadas.append({'nombre': b.name, 'entrada': b.input, 'resultado': salida[:500], 'error': es_error})
             resultados.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': salida, 'is_error': es_error})
         mensajes.append({'role': 'user', 'content': resultados})
+    if not textos and not rechazo:
+        _sin_texto(f'stop_reason {resp.stop_reason}', None, [b.type for b in resp.content], usadas)
     return Resultado(textos=textos, herramientas=usadas, usage=usage, costo=_costo(cfg, usage),
                      request_id=request_id, rechazo=rechazo)
+
+
+def _sin_texto(estado, detalle, salidas, usadas):
+    """El modelo terminó sin escribirle nada al lead: es un error (no puede quedar el chat sin respuesta)."""
+    if any(u['nombre'] in ('derivar_a_asesor', 'descartar_lead', 'pedir_ayuda_humano', 'marcar_pendiente') for u in usadas):
+        return  # cerró la charla con una herramienta: puede no hacer falta texto
+    extra = f', {detalle}' if detalle else ''
+    raise ErrorAgente(f'El modelo no devolvió texto ({estado}{extra}; salidas: {", ".join(salidas) or "ninguna"}; '
+                      f'herramientas: {", ".join(u["nombre"] for u in usadas) or "ninguna"}).')
 
 
 # ── OpenAI (Responses API) ─────────────────────────────────────────────────
@@ -396,6 +407,9 @@ def _pensar_openai(ctx, cliente, instr, tools, mensajes):
             salida, es_error = herramientas.ejecutar(ctx, item.name, args)
             usadas.append({'nombre': item.name, 'entrada': args, 'resultado': salida[:500], 'error': es_error})
             entrada.append({'type': 'function_call_output', 'call_id': item.call_id, 'output': salida})
+    if not textos and not rechazo:
+        _sin_texto(f'estado {getattr(resp, "status", "?")}', getattr(resp, 'incomplete_details', None),
+                   [getattr(i, 'type', '?') for i in resp.output], usadas)
     return Resultado(textos=textos, herramientas=usadas, usage=usage, costo=_costo(cfg, usage),
                      request_id=request_id, rechazo=rechazo)
 

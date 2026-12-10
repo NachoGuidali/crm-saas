@@ -815,3 +815,14 @@ class PayloadDerivacionTests(AgenteBase):
         self.assertIn('Clara', p['canal_detalle'])
         self.assertEqual(p['callback']['eventos'], ['venta', 'no_venta'])
         self.assertIn('/api/v1/eventos/', p['callback']['url'])
+
+
+class SinTextoTests(AgenteBase):
+    def test_si_el_modelo_no_escribe_nada_lo_dice(self):
+        from apps.agente import motor
+        ctx = motor.Contexto(config=self.cfg, simulado=True, datos={})
+        with self.assertRaisesRegex(motor.ErrorAgente, 'no devolvió texto'):
+            motor.pensar(ctx, [{'role': 'user', 'content': 'hola'}], cliente=ClaudeFalso(respuesta()))
+        # Si cerró la charla con una herramienta, no hace falta texto
+        motor.pensar(ctx, [{'role': 'user', 'content': 'chau'}], cliente=ClaudeFalso(
+            respuesta(tool('descartar_lead', {'motivo': 'No le interesa', 'no_contactar': False})), respuesta()))

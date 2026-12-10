@@ -290,9 +290,13 @@ def simular(job, cfg_pk, data):
     clave = f'agente_sim_{job}'
     try:
         cfg = ConfigAgente.objects.get(pk=cfg_pk)
-        cache.set(clave, correr(cfg, data), 900)
+        res = correr(cfg, data)
+        cache.set(clave, res, 900)
+        return f'{len(res["mensajes"])} mensajes, herramientas: {[h["nombre"] for h in res["herramientas"]]}'
     except ErrorAgente as e:
+        logger.warning('Simulador del agente %s: %s', cfg_pk, e)
         cache.set(clave, {'estado': 'error', 'error': str(e)}, 900)
+        return f'error: {e}'
     except Exception as e:
         logger.exception('Simulador del agente %s', cfg_pk)
         cache.set(clave, {'estado': 'error', 'error': f'Error del modelo: {e}'[:500]}, 900)
