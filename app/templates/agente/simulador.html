@@ -29,7 +29,7 @@
   const sim = document.getElementById('sim'), txt = document.getElementById('simTexto'), btn = document.getElementById('simBtn');
   let historial = [], datos = {}, acciones = [], costo = 0;
   const burbuja = (cls, t) => { const d = document.createElement('div'); d.className = 'b ' + cls; d.textContent = t; sim.appendChild(d); sim.scrollTop = sim.scrollHeight; return d; };
-  const nota = t => { const d = document.createElement('div'); d.className = 'nota'; d.textContent = t; sim.appendChild(d); sim.scrollTop = sim.scrollHeight; };
+  const nota = t => { const d = document.createElement('div'); d.className = 'nota'; d.textContent = t; sim.appendChild(d); sim.scrollTop = sim.scrollHeight; return d; };
   function pintarPanel() {
     const kv = Object.entries(datos);
     document.getElementById('simDatos').innerHTML = kv.length ? kv.map(([k, v]) => `<div><b>${CRM.esc(k)}</b>: ${CRM.esc(String(v))}</div>`).join('') : '<span class="muted">Nada todavía.</span>';
