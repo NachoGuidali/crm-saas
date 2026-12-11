@@ -373,7 +373,7 @@ def _distancia(d):
 
 
 def _linea(p, d):
-    partes = [p.nombre + (' [CENTRO PROPIO]' if p.propio else ''), f'{p.direccion}, {p.localidad.title()}',
+    partes = [p.nombre + (' [CENTRO PROPIO]' if p.propio else ''), ', '.join(x for x in (p.direccion, p.localidad.title()) if x),
               _distancia(d) + (' (ubicación aproximada)' if p.revisar else '')]
     if p.telefono:
         partes.append(f'Tel. {p.telefono}')
