@@ -1,0 +1,11 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h5 class="mb-0 me-2">{{ agente.nombre }}</h5>
+  {% if not agente.activo %}<span class="chip danger">Apagado</span>{% elif not agente.publicado %}<span class="chip warn">Sin publicar</span>{% elif agente.cambios_sin_publicar %}<span class="chip warn">Cambios sin publicar</span>{% else %}<span class="chip ok">Publicado {{ agente.publicado_at|date:"d/m H:i" }}</span>{% endif %}
+  <div class="btn-group btn-group-sm ms-auto">
+    <a href="{% url 'voz:agente' agente.pk %}" class="btn {% if vista == 'config' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Configuración</a>
+    <a href="{% url 'voz:guion' agente.pk %}" class="btn {% if vista == 'guion' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Guion de preguntas</a>
+    <a href="{% url 'voz:prompt' agente.pk %}" class="btn {% if vista == 'prompt' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Ver prompt</a>
+    <a href="{% url 'voz:llamadas' %}?agente={{ agente.pk }}" class="btn btn-outline-secondary">Llamadas</a>
+  </div>
+</div>
+{% if agente.error_publicacion %}<div class="alert alert-danger py-2 small">Último error al publicar: {{ agente.error_publicacion }}</div>{% endif %}

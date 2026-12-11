@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Agente de voz · Números{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<div class="row g-3">
+<div class="col-lg-7">
+  <div class="card mb-3"><div class="card-header">Números del CRM</div>
+  <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead><tr><th>Número</th><th>Por</th><th>En Vapi</th><th>Agentes</th><th></th></tr></thead>
+    <tbody>{% for n in numeros %}<tr>
+      <td><b>{{ n.nombre }}</b><div class="small muted">{{ n.numero }} · marca {{ n.get_formato_marcado_display|lower }}</div>{% if n.error %}<div class="small text-danger">{{ n.error }}</div>{% endif %}</td>
+      <td>{% if n.proveedor == 'anura' %}Anura (SIP){% else %}Vapi{% endif %}{% if not n.activo %} <span class="chip danger">inactivo</span>{% endif %}</td>
+      <td>{% if n.vapi_phone_number_id %}<span class="chip ok">Listo</span>{% else %}<span class="chip warn">Sin registrar</span>{% endif %}</td>
+      <td>{{ n.n_agentes }}</td>
+      <td class="text-end text-nowrap">
+        {% if n.proveedor == 'anura' %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="pk" value="{{ n.pk }}"><button name="accion" value="registrar" class="btn btn-xs btn-outline-primary">{% if n.vapi_phone_number_id %}Actualizar en Vapi{% else %}Registrar en Vapi{% endif %}</button></form>{% endif %}
+        <a href="?editar={{ n.pk }}" class="btn btn-xs btn-outline-secondary">Editar</a>
+        <form method="post" class="d-inline" onsubmit="return confirm('¿Borrar el número del CRM?')">{% csrf_token %}<input type="hidden" name="pk" value="{{ n.pk }}"><button name="accion" value="borrar" class="btn btn-xs btn-outline-danger"><i class="bi bi-trash"></i></button></form>
+      </td></tr>{% empty %}<tr><td colspan="5" class="text-center muted py-3">Todavía no cargaste números.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+
+  <div class="card"><div class="card-header">Números de tu cuenta de Vapi</div><div class="card-body small">
+    {% if error_vapi %}<div class="text-danger">{{ error_vapi }}</div>
+    {% else %}{% for v in vapi_numeros %}<div>{{ v.numero }} <span class="muted">· {{ v.nombre|default:v.proveedor }}{% if v.assistant_id %} · atiende un asistente{% endif %}</span></div>{% empty %}<div class="muted">No hay números en la cuenta de Vapi. Comprá uno en Vapi (Phone Numbers) o importalo de Twilio/Vonage/Telnyx, o usá una troncal de Anura.</div>{% endfor %}{% endif %}
+  </div></div>
+</div>
+<div class="col-lg-5"><form method="post" class="card">{% csrf_token %}{% if editar %}<input type="hidden" name="pk" value="{{ editar.pk }}">{% endif %}
+  <div class="card-header">{% if editar %}Editar {{ editar.nombre }}{% else %}Agregar número{% endif %}</div>
+  <div class="card-body"><div class="row g-2">
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.nombre %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.numero sin_ayuda=1 %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.proveedor %}</div>
+    <div class="col-12 p-vapi">{% include "voz/_campo.html" with f=form.vapi_phone_number_id %}</div>
+    <div class="col-md-8 p-anura">{% include "voz/_campo.html" with f=form.sip_host %}</div>
+    <div class="col-md-4 p-anura">{% include "voz/_campo.html" with f=form.sip_puerto %}</div>
+    <div class="col-md-4 p-anura">{% include "voz/_campo.html" with f=form.sip_transporte %}</div>
+    <div class="col-md-8 p-anura">{% include "voz/_campo.html" with f=form.sip_usuario %}</div>
+    <div class="col-12 p-anura">{% include "voz/_campo.html" with f=form.nueva_password %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.formato_marcado %}</div>
+    <div class="col-12">{% include "voz/_check.html" with f=form.activo %}</div>
+  </div>
+  <div class="alert alert-light border small mt-3 mb-2 p-anura"><b>Con Anura:</b> pediles una troncal SIP (host, puerto, usuario y contraseña) que acepte llamadas salientes desde Vapi. Guardá y tocá <b>Registrar en Vapi</b>. Para que el agente atienda, Anura tiene que desviar el número a <code>sip:NUMERO@sip.vapi.ai</code>.</div>
+  <button class="btn btn-primary btn-sm">Guardar</button>{% if editar %} <a href="{% url 'voz:numeros' %}" class="btn btn-sm btn-link">Cancelar</a>{% endif %}
+  </div></form></div>
+</div>
+<script>
+(() => { const p = document.getElementById('id_proveedor');
+  const upd = () => { document.querySelectorAll('.p-vapi').forEach(e => e.style.display = p.value === 'vapi' ? '' : 'none');
+                      document.querySelectorAll('.p-anura').forEach(e => e.style.display = p.value === 'anura' ? '' : 'none'); };
+  p.addEventListener('change', upd); upd(); })();
+</script>
+{% endblock %}

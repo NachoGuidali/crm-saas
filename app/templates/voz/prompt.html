@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Prompt · {{ agente }}{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+{% include "voz/_agente_nav.html" with vista='prompt' %}
+<div class="alert alert-light border small py-2">Así queda el prompt con la configuración y el guion actuales{% if agente.prompt_personalizado %} (usás un <b>prompt propio</b>){% endif %}. Lo que va entre <code>{{ "{{" }} }}</code> lo completa Vapi en cada llamada con los datos del contacto.
+  {% if agente.cambios_sin_publicar %}<b>Tiene cambios sin publicar.</b>{% endif %}</div>
+<div class="row g-3">
+  <div class="col-lg-7"><div class="card"><div class="card-header">Prompt</div><pre class="card-body small mb-0" style="white-space:pre-wrap;max-height:75vh;overflow:auto">{{ prompt }}</pre></div></div>
+  <div class="col-lg-5"><div class="card"><div class="card-header">Datos que se extraen al final de cada llamada</div><pre class="card-body small mb-0" style="max-height:75vh;overflow:auto">{{ esquema }}</pre></div></div>
+</div>
+{% endblock %}

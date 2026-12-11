@@ -1,0 +1,9 @@
+<div class="page-head"><h1><i class="bi bi-telephone-inbound"></i> Agente de voz <span class="sub">llama y atiende por teléfono (Vapi)</span></h1>
+  <div class="toolbar">{% block toolbar %}{% endblock %}</div></div>
+<ul class="nav nav-tabs mb-3 small">
+  <li class="nav-item"><a class="nav-link {% if tab == 'agentes' %}active{% endif %}" href="{% url 'voz:agentes' %}"><i class="bi bi-person-badge"></i> Agentes</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'campanias' %}active{% endif %}" href="{% url 'voz:campanias' %}"><i class="bi bi-megaphone"></i> Campañas</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'llamadas' %}active{% endif %}" href="{% url 'voz:llamadas' %}"><i class="bi bi-list-ul"></i> Llamadas</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'numeros' %}active{% endif %}" href="{% url 'voz:numeros' %}"><i class="bi bi-sim"></i> Números</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'config' %}active{% endif %}" href="{% url 'voz:config' %}"><i class="bi bi-sliders"></i> Configuración</a></li>
+</ul>

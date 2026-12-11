@@ -6,5 +6,6 @@
     {% for c in a.datos.cambios %}<div><span class="muted">{{ c.label }}:</span> <s class="muted">{{ c.antes }}</s> <i class="bi bi-arrow-right small muted"></i> <b>{{ c.despues }}</b></div>{% endfor %}
   </div>
   {% else %}<div class="cuerpo">{{ a.texto|urlize }}</div>{% endif %}
+  {% if a.datos.voz_grabacion %}<audio controls preload="none" src="{{ a.datos.voz_grabacion }}"></audio>{% endif %}{% if a.datos.voz_llamada and 'agente_voz' in perms_crm %} <a class="small" href="{% url 'voz:llamada' a.datos.voz_llamada %}">Ver transcripción</a>{% endif %}
   {% if a.llamada and a.llamada.grabacion %}<audio controls preload="none" src="{{ a.llamada.grabacion.url }}"></audio>{% elif a.llamada.grabacion_estado == 'pendiente' %}<div class="muted small"><i class="bi bi-hourglass"></i> Descargando grabación…</div>{% endif %}
 </div>

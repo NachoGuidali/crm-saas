@@ -21,7 +21,7 @@ class AccionForm(forms.ModelForm):
                   'tipificacion', 'plantilla_email', 'activa', 'solo_si_sigue_en_etapa', 'solo_si_bot_activo', 'solo_en_horario', 'plantilla',
                   'texto', 'linea', 'email_asunto', 'tarea_titulo', 'tarea_vence_horas', 'modo_embudo', 'embudo_destino',
                   'etapa_destino', 'volver_a', 'asignar_destino', 'usuario_destino', 'reparto', 'volver_a_etapa',
-                  'etiqueta', 'formulario_firma', 'canal_firma', 'webhook_destino', 'webhook_plantilla', 'evento_nombre', 'aviso_email', 'aviso_whatsapp',
+                  'etiqueta', 'formulario_firma', 'canal_firma', 'webhook_destino', 'webhook_plantilla', 'evento_nombre', 'agente_voz', 'aviso_email', 'aviso_whatsapp',
                   'solo_pautas', 'solo_etiquetas', 'excluir_etiquetas']
         widgets = {'texto': forms.Textarea(attrs={'rows': 4}), 'webhook_plantilla': forms.Textarea(attrs={'rows': 5}), 'otras_etapas': forms.CheckboxSelectMultiple,
                    'solo_pautas': forms.CheckboxSelectMultiple, 'solo_etiquetas': forms.CheckboxSelectMultiple,
@@ -52,6 +52,13 @@ class AccionForm(forms.ModelForm):
             self.fields['disparador'].choices = [c for c in self.fields['disparador'].choices
                                                  if c[0] not in (AccionEtapa.DISP_FIRMA, AccionEtapa.DISP_FIRMA_ENVIADA)
                                                  or c[0] == actual_disp]
+        from apps.voz.models import AgenteVoz
+        from apps.voz.services import habilitado as voz_habilitado
+        self.fields['agente_voz'].queryset = AgenteVoz.objects.filter(activo=True)
+        if not voz_habilitado():
+            actual_tipo = self.instance.tipo if self.instance.pk else None
+            self.fields['tipo'].choices = [c for c in self.fields['tipo'].choices
+                                           if c[0] != AccionEtapa.TIPO_AGENTE_VOZ or c[0] == actual_tipo]
         from apps.agente.services import habilitado as agente_habilitado
         if not agente_habilitado():
             actual_tipo = self.instance.tipo if self.instance.pk else None
@@ -101,6 +108,8 @@ class AccionForm(forms.ModelForm):
         d['canal_firma'] = d.get('canal_firma') or 'email'
         if tipo == AccionEtapa.TIPO_WHATSAPP and not (d.get('plantilla') or d.get('texto')):
             self.add_error('plantilla', 'Elegí una plantilla o escribí un texto.')
+        if tipo == AccionEtapa.TIPO_AGENTE_VOZ and not d.get('agente_voz'):
+            self.add_error('agente_voz', 'Elegí qué agente de voz llama.')
         if tipo == AccionEtapa.TIPO_SMS and not d.get('texto'):
             self.add_error('texto', 'Escribí el texto del SMS.')
         if tipo == AccionEtapa.TIPO_EMAIL and not d.get('texto') and not d.get('plantilla_email'):

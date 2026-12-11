@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Agente de voz · Campañas{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<div class="card"><div class="card-header d-flex justify-content-between align-items-center">Campañas <a href="{% url 'voz:campania_nueva' %}" class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> Nueva campaña</a></div>
+<div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+  <thead><tr><th>Campaña</th><th>Agente</th><th>Horario</th><th class="text-end">Contactos</th><th class="text-end">Terminados</th><th>Estado</th></tr></thead>
+  <tbody>{% for c in campanias %}<tr>
+    <td><a href="{% url 'voz:campania' c.pk %}"><b>{{ c.nombre }}</b></a></td><td>{{ c.agente }}</td>
+    <td class="small">{{ c.hora_desde|time:"H:i" }}–{{ c.hora_hasta|time:"H:i" }} · {{ c.simultaneas }} a la vez</td>
+    <td class="text-end">{{ c.total }}</td><td class="text-end">{{ c.terminados }}</td>
+    <td><span class="chip {% if c.estado == 'activa' %}ok{% elif c.estado == 'pausada' %}warn{% endif %}">{{ c.get_estado_display }}</span></td>
+  </tr>{% empty %}<tr><td colspan="6" class="text-center muted py-4">Sin campañas. Una campaña es una lista de contactos que el agente llama solo, en un horario y con reintentos.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

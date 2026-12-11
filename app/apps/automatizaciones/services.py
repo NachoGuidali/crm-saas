@@ -464,6 +464,18 @@ def _correr(accion, op, ejec_desde=None, etapa_ref=None):
             return E.ESTADO_ERROR, str(e)
         envio = webhooks.encolar(destino, payload, oportunidad=op, origen=f'Automatización «{accion.nombre}»')
         return E.ESTADO_EJECUTADA, f'Enviado a «{destino}» (envío #{envio.pk}; reintenta si no responde).'
+    if accion.tipo == AccionEtapa.TIPO_AGENTE_VOZ:
+        from apps.voz import services as voz
+        if not voz.habilitado():
+            return E.ESTADO_OMITIDA, 'El módulo Agente de voz no está habilitado.'
+        if not op.activa:
+            return E.ESTADO_OMITIDA, 'La oportunidad está cerrada.'
+        if contacto.no_contactar:
+            return E.ESTADO_OMITIDA, 'El contacto está marcado como "no contactar".'
+        ok, detalle, reintentar = voz.llamar_desde_automatizacion(op, accion.agente_voz, indicaciones=accion.texto)
+        if reintentar:
+            return REPROGRAMAR_MANANA, detalle
+        return (E.ESTADO_EJECUTADA if ok else E.ESTADO_OMITIDA), detalle
     if accion.tipo == AccionEtapa.TIPO_AGENTE_IA:
         from apps.agente.services import iniciar_chat
         if not op.activa:

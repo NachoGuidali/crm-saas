@@ -22,6 +22,7 @@ class AccionEtapa(models.Model):
     TIPO_FIRMA = 'firma'
     TIPO_AGENTE_IA = 'agente_ia'
     TIPO_WEBHOOK = 'webhook'
+    TIPO_AGENTE_VOZ = 'agente_voz'
     DISP_ENTRADA = 'entrada'
     DISP_SIN_RESPUESTA = 'sin_respuesta'
     DISP_RESPUESTA = 'respuesta'
@@ -61,6 +62,7 @@ class AccionEtapa(models.Model):
         (TIPO_FIRMA, 'Enviar un formulario para firmar'),
         (TIPO_AGENTE_IA, 'El agente IA le escribe (prospección / seguimiento)'),
         (TIPO_WEBHOOK, 'Enviar datos a un sistema externo (webhook)'),
+        (TIPO_AGENTE_VOZ, 'El agente de voz lo llama por teléfono'),
     ]
     REPARTO_EMBUDO = 'embudo'
     REPARTO_MENOR_CARGA = 'menor_carga'
@@ -82,7 +84,7 @@ class AccionEtapa(models.Model):
     ICONOS = {TIPO_WHATSAPP: 'whatsapp', TIPO_EMAIL: 'envelope', TIPO_TAREA: 'calendar-plus',
               TIPO_NOTIF_AGENTE: 'bell', TIPO_NOTIF_SUPERVISORES: 'megaphone', TIPO_EMBUDO: 'signpost-split', TIPO_ETAPA: 'arrow-right-circle', TIPO_SMS: 'phone',
               TIPO_REASIGNAR: 'arrow-left-right', TIPO_PRIORIDAD: 'fire', TIPO_ETIQUETA: 'tag', TIPO_FIRMA: 'pen',
-              TIPO_AGENTE_IA: 'robot', TIPO_WEBHOOK: 'box-arrow-up-right'}
+              TIPO_AGENTE_IA: 'robot', TIPO_WEBHOOK: 'box-arrow-up-right', TIPO_AGENTE_VOZ: 'telephone-outbound'}
 
     embudo = models.ForeignKey('crm.Embudo', on_delete=models.CASCADE, related_name='acciones')
     etapa = models.ForeignKey('crm.Etapa', on_delete=models.CASCADE, related_name='acciones',
@@ -174,6 +176,8 @@ class AccionEtapa(models.Model):
         blank=True, verbose_name='Formato propio (opcional)',
         help_text='Vacío = formato estándar (todos los datos). O un JSON con variables, ej. '
                   '{"name": "{nombre}", "phone": "{telefono}", "income": "{campo:sueldo}"}.')
+    agente_voz = models.ForeignKey('voz.AgenteVoz', null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                                   verbose_name='Agente de voz')
     evento_nombre = models.CharField(max_length=60, blank=True, verbose_name='Nombre del evento',
                                      help_text='El que manda el sistema externo, ej. "validacion_ok".')
     canal_firma = models.CharField(max_length=10, choices=CANALES_FIRMA, default='email', verbose_name='Enviar')
@@ -254,6 +258,8 @@ class AccionEtapa(models.Model):
             return f'Envía «{self.formulario_firma}» ({self.get_canal_firma_display().lower()})'
         if self.tipo == self.TIPO_WEBHOOK:
             return f'Envía datos a «{self.webhook_destino}»'
+        if self.tipo == self.TIPO_AGENTE_VOZ:
+            return f'Llama el agente de voz «{self.agente_voz or "?"}»'
         if self.tipo == self.TIPO_AGENTE_IA:
             return 'El agente IA escribe' + (f': {self.texto[:60]}' if self.texto else '')
         if self.tipo == self.TIPO_ETAPA:

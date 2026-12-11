@@ -77,6 +77,7 @@ TENANT_APPS = [
     'apps.cuentas',
     'apps.firmas',
     'apps.agente',
+    'apps.voz',
     'apps.avisos',
 ]
 INSTALLED_APPS = SHARED_APPS + [a for a in TENANT_APPS if a not in SHARED_APPS]
@@ -235,6 +236,7 @@ CELERY_TASK_ROUTES = {
     'agente.transcribir': {'queue': 'agente'},
     'agente.simular': {'queue': 'agente'},
     'agente.ubicar_prestadores': {'queue': 'masivos'},
+    'voz.procesar_evento': {'queue': 'entrantes'},
 }
 CELERY_TASK_DEFAULT_QUEUE = 'default'
 # El worker cachea el cliente de cada schema (evita una consulta al schema público por tarea).
@@ -261,6 +263,7 @@ CELERY_BEAT_SCHEDULE = {
     'avisos-sin-atender': {'task': 'avisos.sin_atender', 'schedule': 300},
     'agente-seguimientos': {'task': 'agente.seguimientos', 'schedule': 300},
     'agente-precios': {'task': 'agente.sincronizar_precios', 'schedule': 1800},
+    'voz-discador': {'task': 'voz.discador', 'schedule': 60, 'options': {'expires': 55}},
     # Monitor de salud: un latido por minuto en cada cola (una sola vez, en el schema público). Ver core.salud.
     **{f'latido-{c}': {'task': 'core.latido', 'schedule': 60, 'args': (c,), 'options': {'queue': c, 'expires': 120},
                        'tenant_schemas': ['public']} for c in ('default', 'entrantes', 'salientes', 'masivos', 'agente')},
@@ -288,6 +291,9 @@ ANTHROPIC_API_KEY = env('ANTHROPIC_API_KEY', '')
 OPENAI_API_KEY = env('OPENAI_API_KEY', '')
 OPENAI_TRANSCRIBE_MODEL = env('OPENAI_TRANSCRIBE_MODEL', 'gpt-transcribe')
 EVOLUTION_API_KEY = env('EVOLUTION_API_KEY', '')
+
+# ── Agente IA de voz (función extra 'agente_voz'): API key privada de Vapi de la plataforma ─
+VAPI_API_KEY = env('VAPI_API_KEY', '')
 
 LOG_RETENTION_DAYS = int(env('LOG_RETENTION_DAYS', '90'))
 # Supervisión: "Ausente" si tiene el CRM abierto pero no lo toca hace N minutos (no afecta el reparto de leads)

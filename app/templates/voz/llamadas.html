@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load crm_extras %}
+{% block title %}Agente de voz · Llamadas{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<form method="get" class="d-flex flex-wrap gap-2 mb-3 small">
+  <select name="dias" class="form-select form-select-sm w-auto">{% for d, l in "1:Hoy,7:7 días,30:30 días,90:90 días,365:Un año"|split_pares %}<option value="{{ d }}" {% if dias|stringformat:"s" == d %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select name="agente" class="form-select form-select-sm w-auto"><option value="">Todos los agentes</option>{% for a in agentes %}<option value="{{ a.pk }}" {% if filtros.agente == a.pk|stringformat:"s" %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+  <select name="resultado" class="form-select form-select-sm w-auto"><option value="">Cualquier resultado</option>{% for k, v in resultados %}<option value="{{ k }}" {% if filtros.resultado == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <select name="origen" class="form-select form-select-sm w-auto"><option value="">Cualquier origen</option>{% for k, v in origenes %}<option value="{{ k }}" {% if filtros.origen == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <select name="campania" class="form-select form-select-sm w-auto"><option value="">Todas las campañas</option>{% for c in campanias %}<option value="{{ c.pk }}" {% if filtros.campania == c.pk|stringformat:"s" %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+  <input name="q" value="{{ filtros.q|default:'' }}" class="form-control form-control-sm w-auto" placeholder="Nombre o teléfono">
+  <button class="btn btn-sm btn-outline-primary">Filtrar</button>
+</form>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Llamadas</div><div class="fs-4 fw-bold">{{ tot.n|default:0 }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Minutos</div><div class="fs-4 fw-bold">{% widthratio tot.seg|default:0 60 1 %}</div></div></div>
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Costo (Vapi)</div><div class="fs-4 fw-bold">US$ {{ tot.costo|default:0|floatformat:2 }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="card card-body small">{% for nombre, n in por_resultado|slice:":5" %}<div class="d-flex justify-content-between"><span>{{ nombre }}</span><b>{{ n }}</b></div>{% empty %}<span class="muted">Sin llamadas.</span>{% endfor %}</div></div>
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-sm mb-0 align-top small">
+  <thead><tr><th>Cuándo</th><th>Contacto</th><th>Agente</th><th>Resultado</th><th>Resumen</th><th class="text-end">Duración</th><th class="text-end">Costo</th></tr></thead>
+  <tbody>{% for ll in page %}<tr class="{% if ll.estado == 'error' %}table-danger{% endif %}">
+    <td class="text-nowrap"><a href="{% url 'voz:llamada' ll.pk %}">{{ ll.created_at|date:"d/m H:i" }}</a><div class="muted">{{ ll.get_direccion_display }} · {{ ll.get_origen_display }}</div></td>
+    <td>{% if ll.oportunidad %}<a href="{% url 'crm:oportunidad_detalle' ll.oportunidad_id %}">{{ ll.contacto }}</a>{% elif ll.contacto %}{{ ll.contacto }}{% endif %}<div class="muted text-nowrap">{{ ll.telefono|telefono }}</div></td>
+    <td>{{ ll.agente|default:"—" }}{% if ll.campania_contacto %}<div class="muted">{{ ll.campania_contacto.campania }}</div>{% endif %}</td>
+    <td><span class="chip {% if ll.resultado == 'interesado' or ll.resultado == 'completada' %}ok{% elif ll.estado == 'error' %}danger{% elif ll.viva %}warn{% endif %}">{{ ll.resultado_display }}</span>{% if ll.pidio_no_llamar %}<div class="text-danger">no llamar</div>{% endif %}</td>
+    <td style="max-width:420px">{{ ll.resumen|default:ll.error|truncatechars:220 }}</td>
+    <td class="text-end">{% if ll.duracion_seg %}{{ ll.duracion_seg|duracion }}{% endif %}</td>
+    <td class="text-end">{% if ll.costo %}{{ ll.costo|floatformat:3 }}{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="7" class="text-center muted py-4">Sin llamadas en este período.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% include "_paginacion.html" %}
+{% endblock %}

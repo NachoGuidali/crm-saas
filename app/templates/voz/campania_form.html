@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Campaña del agente de voz{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<div class="row"><div class="col-lg-8"><form method="post" class="card">{% csrf_token %}<div class="card-header">{{ c|default:"Nueva campaña" }}</div><div class="card-body">
+  <div class="row g-2">
+    <div class="col-md-7">{% include "voz/_campo.html" with f=form.nombre %}</div>
+    <div class="col-md-5">{% include "voz/_campo.html" with f=form.agente %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.hora_desde %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.hora_hasta %}</div>
+    <div class="col-md-6"><label class="form-label small mb-1">Días</label><div class="d-flex gap-3 flex-wrap small">{% for d in form.dias %}<label class="d-flex gap-1">{{ d.tag }} {{ d.choice_label }}</label>{% endfor %}</div></div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.simultaneas %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.max_intentos %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.minutos_entre_intentos %}</div>
+  </div>
+  <button class="btn btn-primary mt-3">Guardar</button>
+</div></form></div>
+<div class="col-lg-4"><div class="card"><div class="card-body small muted">
+  <p>El discador revisa cada minuto: dentro del horario llama hasta completar las <b>llamadas a la vez</b>.</p>
+  <p>Si no atiende, da ocupado o salta el contestador, reintenta a los minutos indicados hasta agotar los intentos. Si pide que lo llamen en otro momento, lo llama a esa hora (sin gastar un intento). Si pide que no lo llamen, sale de la campaña y queda como "No contactar".</p>
+  <p class="mb-0">Respetá la franja horaria permitida para llamadas comerciales (y el registro No Llame si corresponde).</p></div></div></div></div>
+{% endblock %}

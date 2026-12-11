@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Agente de voz · Configuración{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<div class="row g-3"><div class="col-lg-7"><form method="post" class="card">{% csrf_token %}<div class="card-header">Cuenta y límites</div><div class="card-body">
+  {% if politica != 'plataforma' %}
+  <div class="row g-2 mb-2">
+    <div class="col-md-8">{% include "voz/_campo.html" with f=form.nueva_vapi %}<div class="form-text">{% if config.vapi_api_key %}Hay una key propia cargada.{% else %}Sin key propia{% if politica == 'ambas' %}: se usa la de la plataforma{% endif %}.{% endif %} Es la <b>privada</b> (Vapi → Organization → API Keys).</div></div>
+    <div class="col-md-4 pt-4"><button name="accion" value="probar" class="btn btn-sm btn-outline-secondary" formnovalidate>Probar key</button></div>
+    <div class="col-md-8">{% include "voz/_campo.html" with f=form.nueva_openai %}</div>
+    <div class="col-12 small">{{ form.borrar.label }}: {% for b in form.borrar %}<label class="me-3">{{ b.tag }} {{ b.choice_label }}</label>{% endfor %}</div>
+  </div>
+  {% else %}<div class="alert alert-light border small py-2">Las llamadas usan la cuenta de Vapi de la plataforma.</div>{% endif %}
+  <div class="row g-2">
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.presupuesto_diario %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.modelo_extraccion %}</div>
+  </div>
+  <div class="small muted mt-2">Gasto de hoy: US$ {{ gasto_hoy|floatformat:2 }}</div>
+  <button class="btn btn-primary btn-sm mt-3">Guardar</button>
+</div></form></div>
+<div class="col-lg-5"><div class="card"><div class="card-header">Eventos de Vapi</div><div class="card-body small">
+  <p>Cada agente publicado le indica a Vapi que mande acá el estado y el resultado de cada llamada (no hace falta configurarlo a mano):</p>
+  <code class="d-block text-break">{{ url_eventos }}</code>
+  <p class="mt-2 mb-0 muted">El CRM tiene que ser accesible por HTTPS desde internet para que lleguen los resultados.</p>
+</div></div></div></div>
+{% endblock %}

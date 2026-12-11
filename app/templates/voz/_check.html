@@ -1,0 +1,1 @@
+<label class="d-flex gap-2 align-items-start small">{{ f }} <span>{{ f.label }}{% if f.help_text %}<span class="d-block form-text mt-0">{{ f.help_text }}</span>{% endif %}</span></label>{% if f.errors %}<div class="text-danger small">{{ f.errors|join:" " }}</div>{% endif %}

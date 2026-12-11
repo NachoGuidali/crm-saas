@@ -1,0 +1,1 @@
+<label class="form-label small mb-1" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.errors %}<div class="text-danger small">{{ f.errors|join:" " }}</div>{% endif %}{% if f.help_text and not sin_ayuda %}<div class="form-text">{{ f.help_text }}</div>{% endif %}

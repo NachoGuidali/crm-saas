@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load crm_extras %}
+{% block title %}Llamada #{{ ll.pk }}{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h5 class="mb-0">Llamada #{{ ll.pk }}</h5>
+  <span class="chip {% if ll.resultado == 'interesado' or ll.resultado == 'completada' %}ok{% elif ll.estado == 'error' %}danger{% elif ll.viva %}warn{% endif %}">{{ ll.resultado_display }}</span>
+  <span class="small muted">{{ ll.get_direccion_display }} · {{ ll.get_origen_display }} · {{ ll.created_at|date:"d/m/Y H:i" }} · {{ ll.agente|default:"" }}</span>
+</div>
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card mb-3"><div class="card-body small">
+      <div><b>Contacto:</b> {% if ll.oportunidad %}<a href="{% url 'crm:oportunidad_detalle' ll.oportunidad_id %}">{{ ll.contacto }}</a>{% else %}{{ ll.contacto|default:"—" }}{% endif %} · {{ ll.telefono|telefono }}</div>
+      <div><b>Duración:</b> {{ ll.duracion_seg|duracion }} · <b>Costo:</b> US$ {{ ll.costo|floatformat:4 }}</div>
+      {% if ll.sentimiento %}<div><b>Actitud:</b> {{ ll.sentimiento }}</div>{% endif %}
+      {% if ll.volver_a_llamar_at %}<div><b>Volver a llamar:</b> {{ ll.volver_a_llamar_at|date:"d/m H:i" }}</div>{% endif %}
+      {% if ll.pidio_no_llamar %}<div class="text-danger"><b>Pidió que no lo llamen más.</b></div>{% endif %}
+      {% if ll.motivo_fin %}<div class="muted">Fin: {{ ll.motivo_fin }}</div>{% endif %}
+      {% if ll.objetivo_extra %}<div class="muted">Indicaciones: {{ ll.objetivo_extra }}</div>{% endif %}
+      {% if ll.error %}<div class="text-danger mt-1">{{ ll.error }}</div>{% endif %}
+      {% if ll.grabacion_url %}<audio controls preload="none" class="w-100 mt-2" src="{{ ll.grabacion_url }}"></audio>{% endif %}
+    </div></div>
+    {% if ll.resumen %}<div class="card mb-3"><div class="card-header">Resumen</div><div class="card-body small">{{ ll.resumen }}</div></div>{% endif %}
+    <div class="card"><div class="card-header">Datos extraídos {% if ll.extraccion_origen == 'openai' %}<span class="muted small">(respaldo OpenAI)</span>{% endif %}</div>
+      <table class="table table-sm mb-0 small">{% for k, v in datos %}<tr><td class="muted">{{ k }}</td><td>{{ v|default:"—" }}</td></tr>{% empty %}<tr><td class="muted">Sin datos.</td></tr>{% endfor %}</table></div>
+  </div>
+  <div class="col-lg-7"><div class="card"><div class="card-header">Transcripción</div><div class="card-body small" style="max-height:75vh;overflow:auto">
+    {% for m in ll.mensajes %}<div class="mb-2 {% if m.rol == 'bot' %}text-primary{% endif %}"><b>{% if m.rol == 'bot' %}{{ ll.agente.nombre_bot|default:"Agente" }}{% else %}Persona{% endif %}:</b> {{ m.texto }}</div>
+    {% empty %}<pre class="mb-0" style="white-space:pre-wrap">{{ ll.transcripcion|default:"Sin transcripción." }}</pre>{% endfor %}
+  </div></div></div>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Guion · {{ agente }}{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+{% include "voz/_agente_nav.html" with vista='guion' %}
+<div class="alert alert-light border small py-2">Las preguntas se hacen en orden, de a una, con las palabras del agente. Lo que responde la persona se extrae al final de la llamada; si elegís <b>Guardar en el contacto</b>, se copia a la ficha (sin pisar con vacíos).
+  En <b>Solo si</b> va la clave de otra pregunta (ej. <code>le_interesa</code> <i>es</i> <code>sí</code>); varios valores se separan con <code>|</code>. En la pregunta podés usar <code>{integrantes|singular|plural}</code>.</div>
+<form method="post">{% csrf_token %}{{ formset.management_form }}
+{% if formset.non_form_errors %}<div class="alert alert-danger py-2">{{ formset.non_form_errors }}</div>{% endif %}
+{% for f in formset %}
+<div class="card mb-2 {% if not f.instance.pk %}border-primary border-opacity-50{% endif %}"><div class="card-body py-2">{{ f.id }}
+  <div class="row g-2">
+    <div class="col-auto"><label class="form-label small mb-1">#</label>{{ f.orden }}</div>
+    <div class="col-md-2">{% include "voz/_campo.html" with f=f.campo sin_ayuda=1 %}</div>
+    <div class="col-md">{% include "voz/_campo.html" with f=f.texto %}</div>
+    <div class="col-md-2">{% include "voz/_campo.html" with f=f.tipo %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=f.opciones sin_ayuda=1 %}</div>
+  </div>
+  <details class="mt-1" {% if f.errors or f.cond_op.value or f.fin_op.value or f.ayuda.value or f.guardar_en.value %}open{% endif %}><summary class="small text-primary">Condiciones, indicaciones y dónde se guarda</summary>
+  <div class="row g-2 mt-1">
+    <div class="col-md-6">{% include "voz/_campo.html" with f=f.ayuda sin_ayuda=1 %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=f.guardar_en %}</div>
+    <div class="col-md-3 pt-4">{% include "voz/_check.html" with f=f.obligatoria %}{% if f.instance.pk %}<label class="d-flex gap-2 small text-danger mt-1">{{ f.DELETE }} Borrar</label>{% endif %}</div>
+    <div class="col-md-2">{% include "voz/_campo.html" with f=f.cond_campo sin_ayuda=1 %}</div>
+    <div class="col-md-2">{% include "voz/_campo.html" with f=f.cond_op %}</div>
+    <div class="col-md-2">{% include "voz/_campo.html" with f=f.cond_valor %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=f.fin_op %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=f.fin_valor %}</div>
+  </div></details>
+  {% if f.non_field_errors %}<div class="text-danger small">{{ f.non_field_errors }}</div>{% endif %}
+</div></div>
+{% endfor %}
+<div class="d-flex gap-2 mt-3"><button class="btn btn-primary">Guardar guion</button>
+  <span class="small muted align-self-center">Queda una fila vacía para agregar una pregunta; guardá y aparece otra.</span></div>
+</form>
+{% endblock %}

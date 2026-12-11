@@ -561,6 +561,10 @@ class OportunidadDetalleView(LoginRequiredMixin, View):
             from apps.firmas.models import FormularioFirma
             ctx['firmas'] = op.firmas.select_related('formulario', 'creada_por')[:20]
             ctx['formularios_firma'] = FormularioFirma.objects.filter(activo=True)
+        from apps.voz import services as voz
+        if voz.habilitado():
+            from apps.voz.models import AgenteVoz
+            ctx['agentes_voz'] = AgenteVoz.objects.filter(activo=True).exclude(vapi_assistant_id='')
         return render(request, 'crm/oportunidad_detalle.html', ctx)
 
 

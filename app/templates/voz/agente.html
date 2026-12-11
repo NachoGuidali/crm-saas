@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Agente de voz · {{ agente|default:"Nuevo" }}{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+{% if agente %}{% include "voz/_agente_nav.html" with vista='config' %}{% else %}<h5 class="mb-3">Nuevo agente de voz</h5>{% endif %}
+<form method="post">{% csrf_token %}
+<div class="row g-3">
+<div class="col-lg-8">
+  <div class="card mb-3"><div class="card-header">Quién es y para qué llama</div><div class="card-body"><div class="row g-2">
+    <div class="col-12">{% include "voz/_check.html" with f=form.activo %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.nombre %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.objetivo_tipo %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.nombre_bot %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.rol %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.empresa %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.tratamiento %}</div>
+    <div class="col-md-8">{% include "voz/_campo.html" with f=form.personalidad %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.objetivo %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.info_adicional %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.instrucciones_extra %}</div>
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Cómo arranca y cómo cierra</div><div class="card-body"><div class="row g-2">
+    <div class="col-md-8">{% include "voz/_campo.html" with f=form.saludo_saliente %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.inicio_saliente %}</div>
+    <div class="col-md-8">{% include "voz/_campo.html" with f=form.saludo_entrante %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.despedida %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.mensaje_buzon %}</div>
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Qué pasa en el CRM según cómo termina la llamada</div><div class="card-body"><div class="row g-2">
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.embudo %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.tipificacion_cierre %}</div>
+    <div class="col-12 small muted">Mover la oportunidad a la etapa… (vacío = no se mueve). Siempre queda la llamada en la actividad, con el resumen.</div>
+    {% for f in form.campos_etapas %}<div class="col-md-4">{% include "voz/_campo.html" with f=f %}</div>{% endfor %}
+    <div class="col-12">{% include "voz/_check.html" with f=form.marcar_no_contactar %}</div>
+    <div class="col-12 form-text">Además, cada resultado dispara el evento externo <code>voz_&lt;resultado&gt;</code> (ej. <code>voz_interesado</code>, <code>voz_no_atendio</code>) para usar en <b>Automatizaciones → "Cuando llega un evento externo"</b>.</div>
+  </div></div></div>
+
+  <div class="card mb-3"><div class="card-header">Voz, modelo y ritmo</div><div class="card-body"><div class="row g-2">
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.voz_proveedor %}</div>
+    <div class="col-md-5">{% include "voz/_campo.html" with f=form.voz_id %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.voz_modelo %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.voz_velocidad %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.voz_estabilidad %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.ruido_fondo %}</div>
+    <div class="col-md-3">{% include "voz/_campo.html" with f=form.temperatura %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.llm_proveedor %}</div>
+    <div class="col-md-8">{% include "voz/_campo.html" with f=form.modelo_llm %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.turno_paciencia %}</div>
+    <div class="col-md-6">{% include "voz/_campo.html" with f=form.interrupciones %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.silencio_aviso_seg %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.silencio_corte_seg %}</div>
+    <div class="col-md-4">{% include "voz/_campo.html" with f=form.max_duracion_seg %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.vocabulario %}</div>
+  </div></div></div>
+
+  <details class="card mb-3"><summary class="card-header">Avanzado</summary><div class="card-body"><div class="row g-2">
+    <div class="col-12">{% include "voz/_campo.html" with f=form.prompt_personalizado %}</div>
+    <div class="col-12">{% include "voz/_campo.html" with f=form.config_avanzada %}</div>
+  </div></div></details>
+</div>
+
+<div class="col-lg-4">
+  <div class="card mb-3 position-sticky" style="top:1rem"><div class="card-header">Número</div><div class="card-body">
+    {% include "voz/_campo.html" with f=form.numero %}
+    <div class="mt-2">{% include "voz/_check.html" with f=form.atiende_entrantes %}</div>
+    <div class="form-text"><a href="{% url 'voz:numeros' %}">Cargar números</a></div>
+    <hr>
+    <div class="d-grid gap-2">
+      <button name="accion" value="guardar" class="btn btn-outline-primary">Guardar</button>
+      <button name="accion" value="publicar" class="btn btn-primary"><i class="bi bi-cloud-upload"></i> Guardar y publicar en Vapi</button>
+    </div>
+    <div class="form-text">Publicar arma el asistente (prompt, guion, voz, extracción de datos) y lo sube a Vapi. Hasta que publiques, Vapi usa la versión anterior.</div>
+  </div></div>
+</div>
+</div>
+</form>
+{% if agente %}
+<div class="row"><div class="col-lg-8"><div class="card mb-3"><div class="card-header">Llamada de prueba</div><div class="card-body">
+  <form method="post" class="row g-2 align-items-end">{% csrf_token %}<input type="hidden" name="accion" value="probar">
+    <div class="col-md-4"><label class="form-label small">Teléfono</label><input name="telefono" class="form-control form-control-sm" placeholder="11 5555 0000" required></div>
+    <div class="col-md-6"><label class="form-label small">Indicaciones para esta llamada (opcional)</label><input name="indicaciones" class="form-control form-control-sm"></div>
+    <div class="col-md-2"><button class="btn btn-sm btn-success w-100" {% if not agente.publicado %}disabled title="Publicalo primero"{% endif %}><i class="bi bi-telephone"></i> Llamar</button></div>
+  </form>
+  <div class="form-text">Sale con lo último que publicaste. Llama de verdad y consume saldo de Vapi. Las pruebas no tocan contactos ni etapas.</div>
+</div></div></div></div>
+{% endif %}
+{% endblock %}

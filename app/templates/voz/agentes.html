@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Agente de voz{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+{% if sin_numero %}<div class="alert alert-info py-2 small"><b>Primer paso:</b> cargá un número en <a href="{% url 'voz:numeros' %}">Números</a> (de tu cuenta de Vapi o una troncal de Anura). Después creá el agente, armá su guion y publicalo.</div>{% endif %}
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Llamadas hoy</div><div class="fs-4 fw-bold">{{ hoy.llamadas }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Con conversación</div><div class="fs-4 fw-bold">{{ hoy.atendidas }}</div></div></div>
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Gasto de hoy</div><div class="fs-4 fw-bold">US$ {{ hoy.gasto|floatformat:2 }}</div><div class="small muted">{% if config.presupuesto_diario %}tope US$ {{ config.presupuesto_diario }}{% else %}sin tope{% endif %}</div></div></div>
+  <div class="col-6 col-md-3"><div class="card card-body"><div class="muted small">Cuenta de Vapi</div><div class="fw-bold mt-1">{% if origen_key == 'cliente' %}Propia{% elif origen_key == 'plataforma' %}De la plataforma{% else %}<span class="text-danger">Sin configurar</span>{% endif %}</div></div></div>
+</div>
+<div class="card"><div class="card-header d-flex justify-content-between align-items-center">Agentes
+  <a href="{% url 'voz:agente_nuevo' %}" class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> Nuevo agente</a></div>
+  <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead><tr><th>Agente</th><th>Para qué</th><th>Número</th><th>Embudo</th><th class="text-end">Preguntas</th><th class="text-end">Llamadas</th><th>Estado</th><th></th></tr></thead>
+    <tbody>{% for a in agentes %}<tr>
+      <td><a href="{% url 'voz:agente' a.pk %}"><b>{{ a.nombre }}</b></a><div class="small muted">{{ a.nombre_bot }}{% if a.empresa %}, de {{ a.empresa }}{% endif %}</div></td>
+      <td class="small">{{ a.get_objetivo_tipo_display|truncatechars:40 }}</td>
+      <td class="small">{{ a.numero|default:"—" }}{% if a.atiende_entrantes %}<div class="muted">atiende entrantes</div>{% endif %}</td>
+      <td class="small">{{ a.embudo|default:"—" }}</td>
+      <td class="text-end">{{ a.n_preguntas }}</td><td class="text-end">{{ a.n_llamadas }}</td>
+      <td>{% if not a.activo %}<span class="chip danger">Apagado</span>{% elif not a.publicado %}<span class="chip warn">Sin publicar</span>{% elif a.cambios_sin_publicar %}<span class="chip warn">Cambios sin publicar</span>{% else %}<span class="chip ok">Publicado</span>{% endif %}</td>
+      <td class="text-end text-nowrap"><a href="{% url 'voz:guion' a.pk %}" class="btn btn-xs btn-outline-secondary">Guion</a></td>
+    </tr>{% empty %}<tr><td colspan="8" class="text-center muted py-4">Todavía no hay agentes de voz.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+{% endblock %}

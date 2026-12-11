@@ -115,6 +115,11 @@
         <span class="nav-icon"><i class="bi bi-robot"></i></span> Agente IA
       </a>
       {% endif %}
+      {% if 'agente_voz' in funciones_cliente and 'agente_voz' in perms_crm %}
+      <a href="{% url 'voz:agentes' %}" class="nav-item {% if seccion == 'voz' %}active{% endif %}">
+        <span class="nav-icon"><i class="bi bi-telephone-inbound"></i></span> Agente de voz
+      </a>
+      {% endif %}
       {% if 'firmas' in funciones_cliente and 'firmas' in perms_crm %}
       <a href="{% url 'firmas:lista' %}" class="nav-item {% if seccion == 'firmas' %}active{% endif %}">
         <span class="nav-icon"><i class="bi bi-pen"></i></span> Formularios de firma

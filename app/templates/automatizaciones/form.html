@@ -52,7 +52,9 @@
       <div class="col-12 t t-webhook"><label class="form-label small">{{ form.webhook_plantilla.label }}</label>{{ form.webhook_plantilla }}{{ form.webhook_plantilla.errors }}
         <div class="form-text">{{ form.webhook_plantilla.help_text }} Variables: <code>{nombre}</code> <code>{telefono}</code> <code>{email}</code> <code>{dni}</code> <code>{localidad}</code> <code>{etapa}</code> <code>{embudo}</code> <code>{agente}</code> <code>{campana}</code> <code>{oportunidad_id}</code> <code>{link_ficha}</code> <code>{callback_url}</code> <code>{campo:slug-del-campo}</code>. Siempre entre comillas.</div></div>
       <div class="col-12 t t-agente_ia"><div class="alert alert-info py-2 small mb-0"><i class="bi bi-robot"></i> El agente IA le escribe al lead desde una línea con cupo (respeta el calentamiento y los topes) y sigue la charla él. Abajo, en <b>Texto</b>, contale el objetivo: ej. "Presentate y preguntale si sigue buscando cobertura".</div></div>
-      <div class="col-12 t t-whatsapp t-email t-sms t-agente_ia"><label class="form-label small">Texto <span class="muted">(si no usás plantilla · para el agente IA: el objetivo del mensaje)</span></label>{{ form.texto }}{{ form.texto.errors }}<div class="form-text">{{ form.texto.help_text }}</div></div>
+      {% if 'agente_voz' in funciones_cliente %}<div class="col-md-6 t t-agente_voz"><label class="form-label small">{{ form.agente_voz.label }}</label>{{ form.agente_voz }}{{ form.agente_voz.errors }}
+        <div class="form-text">Llama enseguida (con la demora de arriba). Al cortar, lo que pasó queda en la actividad y dispara los eventos externos <code>voz_completada</code>, <code>voz_interesado</code>, <code>voz_no_interesado</code>, <code>voz_volver_a_llamar</code>, <code>voz_no_atendio</code>… para encadenar otras automatizaciones.</div></div>{% endif %}
+      <div class="col-12 t t-whatsapp t-email t-sms t-agente_ia t-agente_voz"><label class="form-label small">Texto <span class="muted">(si no usás plantilla · para el agente IA: el objetivo del mensaje · para el agente de voz: indicaciones para esta llamada, opcional)</span></label>{{ form.texto }}{{ form.texto.errors }}<div class="form-text">{{ form.texto.help_text }}</div></div>
       <div class="col-12 t t-notif_agente t-notif_supervisores d-flex flex-wrap gap-3 small"><span class="muted">Además de la campanita:</span>
         <label class="d-flex gap-1">{{ form.aviso_email }} {{ form.aviso_email.label }}</label>
         <label class="d-flex gap-1">{{ form.aviso_whatsapp }} {{ form.aviso_whatsapp.label }} <span class="muted">(al WhatsApp que cada usuario cargó en Mi perfil)</span></label></div>
@@ -182,7 +184,7 @@
   const ACC = {whatsapp: 'enviar un WhatsApp', email: 'enviar un email', sms: 'enviar un SMS', tarea: 'crear una tarea para el vendedor',
     notif_agente: 'avisar al vendedor', notif_supervisores: 'avisar a supervisión', etapa: 'mover la tarjeta', embudo: 'pasarla a otro embudo',
     reasignar: 'reasignarla a <b>otro vendedor</b>', firma: 'enviarle un formulario para firmar', prioridad: 'marcarla como <b>🔥 prioridad</b>', etiqueta: 'ponerle una etiqueta',
-    webhook: 'mandar los datos a un sistema externo', agente_ia: 'que el agente IA le escriba'};
+    webhook: 'mandar los datos a un sistema externo', agente_ia: 'que el agente IA le escriba', agente_voz: 'que el agente de voz lo llame'};
   const resumen = () => {
     const n = parseInt(dv.value || '0'), u = sel(du), espera = n ? `${n} ${u}` : '';
     const otras = [...document.querySelectorAll('[name=otras_etapas]:checked')].map(c => esc(c.parentElement.textContent.trim()));

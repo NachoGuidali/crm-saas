@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load crm_extras %}
+{% block title %}{{ c }}{% endblock %}
+{% block content %}
+{% include "voz/_tabs.html" %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h5 class="mb-0">{{ c.nombre }}</h5><span class="chip {% if c.estado == 'activa' %}ok{% elif c.estado == 'pausada' %}warn{% endif %}">{{ c.get_estado_display }}</span>
+  <span class="small muted">{{ c.agente }} · {{ c.hora_desde|time:"H:i" }}–{{ c.hora_hasta|time:"H:i" }} · {{ c.simultaneas }} a la vez · {{ c.max_intentos }} intentos</span>
+  <form method="post" class="d-flex gap-1 ms-auto">{% csrf_token %}
+    {% if c.estado != 'activa' and c.estado != 'finalizada' %}<button name="accion" value="activar" class="btn btn-success btn-sm"><i class="bi bi-play-fill"></i> Activar</button>{% endif %}
+    {% if c.estado == 'activa' %}<button name="accion" value="pausar" class="btn btn-warning btn-sm"><i class="bi bi-pause-fill"></i> Pausar</button>{% endif %}
+    {% if c.estado != 'finalizada' %}<button name="accion" value="finalizar" class="btn btn-outline-danger btn-sm" onclick="return confirm('¿Finalizar la campaña?')">Finalizar</button>{% endif %}
+    <a href="{% url 'voz:campania_editar' c.pk %}" class="btn btn-outline-secondary btn-sm">Editar</a>
+    <a href="{% url 'voz:llamadas' %}?campania={{ c.pk }}&dias=365" class="btn btn-outline-secondary btn-sm">Llamadas</a>
+  </form>
+</div>
+{% if no_puede %}<div class="alert alert-warning py-2 small">{{ no_puede }}</div>{% endif %}
+{% if c.estado == 'activa' and not en_horario %}<div class="alert alert-info py-2 small">Fuera del horario de la campaña: el discador espera.</div>{% endif %}
+<div class="row g-3 mb-3">
+  {% for k, lbl in estados %}<div class="col-6 col-md"><div class="kpi"><div class="v" data-res="{{ k }}">{{ resumen|get_item:k|default:0 }}</div><div class="l">{{ lbl }}</div></div></div>{% endfor %}
+</div>
+<div class="row g-3">
+  <div class="col-lg-4">
+    {% if c.estado != 'finalizada' %}
+    <div class="card mb-3"><div class="card-header">Cargar contactos</div><div class="card-body">
+      <form method="post">{% csrf_token %}<input type="hidden" name="accion" value="cargar">
+        <label class="form-label small mb-1">Oportunidades abiertas del embudo</label>
+        <select name="embudo" class="form-select form-select-sm mb-2"><option value="">Todos</option>{% for e in embudos %}<option value="{{ e.pk }}">{{ e }}</option>{% endfor %}</select>
+        <label class="form-label small mb-1">En la etapa</label>
+        <select name="etapa" class="form-select form-select-sm mb-2"><option value="">Cualquiera</option>{% for e in etapas %}<option value="{{ e.pk }}">{{ e.embudo }} · {{ e.nombre }}</option>{% endfor %}</select>
+        <label class="form-label small mb-1">Con la etiqueta</label>
+        <select name="etiqueta" class="form-select form-select-sm mb-2"><option value="">Cualquiera</option>{% for e in etiquetas %}<option value="{{ e.pk }}">{{ e }}</option>{% endfor %}</select>
+        <label class="small d-flex gap-1 mb-1"><input type="checkbox" name="sin_contacto" value="1" class="form-check-input"> Solo sin contacto efectivo todavía</label>
+        <label class="small d-flex gap-1 mb-2"><input type="checkbox" name="sin_llamada_voz" value="1" class="form-check-input" checked> Solo a los que el agente de voz nunca llamó</label>
+        <button class="btn btn-sm btn-primary">Cargar</button>
+      </form>
+      <div class="form-text">No se cargan los "No contactar", los teléfonos inválidos ni los repetidos.</div>
+      <form method="post" class="mt-2 d-flex gap-1 flex-wrap">{% csrf_token %}
+        <button name="accion" value="reintentar" class="btn btn-xs btn-outline-secondary">Volver a encolar los "sin respuesta"</button>
+        <button name="accion" value="quitar" class="btn btn-xs btn-outline-danger" onclick="return confirm('¿Quitar los pendientes?')">Quitar pendientes</button></form>
+    </div></div>
+    {% endif %}
+  </div>
+  <div class="col-lg-8"><div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">Contactos
+      <form method="get"><select name="estado" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">Todos</option>{% for k, v in estados %}<option value="{{ k }}" {% if filtros.estado == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></form></div>
+    <div class="table-responsive"><table class="table table-sm mb-0">
+      <thead><tr><th>Contacto</th><th>Teléfono</th><th>Estado</th><th>Intentos</th><th>Próximo</th><th>Último resultado</th></tr></thead>
+      <tbody>{% for cc in page %}<tr>
+        <td>{% if cc.oportunidad %}<a href="{% url 'crm:oportunidad_detalle' cc.oportunidad_id %}">{{ cc.contacto.nombre }}</a>{% else %}{{ cc.contacto.nombre }}{% endif %}</td>
+        <td class="text-nowrap">{{ cc.telefono|telefono }}</td><td><span class="chip">{{ cc.get_estado_display }}</span></td>
+        <td>{{ cc.intentos }}</td><td class="small">{{ cc.proximo_intento_at|date:"d/m H:i" }}</td><td class="small muted">{{ cc.ultimo_resultado }}</td>
+      </tr>{% empty %}<tr><td colspan="6" class="muted text-center py-3">Sin contactos cargados.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>{% include "_paginacion.html" %}</div>
+</div>
+{% if c.estado == 'activa' %}
+<script>
+setInterval(async () => {
+  if (document.hidden) return;
+  const d = await CRM.api('?json=1', {silencioso: true});
+  Object.entries(d.resumen).forEach(([k, v]) => { const el = document.querySelector(`[data-res="${k}"]`); if (el) el.textContent = v; });
+}, 10000);
+</script>
+{% endif %}
+{% endblock %}
