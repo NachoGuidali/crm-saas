@@ -106,3 +106,51 @@ class PantallaTests(AportesBase):
         self.assertContains(r, 'Mejor opción sin cuota: Celeste')
         self.web.post(f'/agente/conocimiento/?agente={self.dr.pk}', {'accion': 'plan_borrar', 'plan': p.pk})
         self.assertFalse(PlanAporte.objects.filter(pk=p.pk).exists())
+
+
+class CuotaTests(AportesBase):
+    def test_recibo_descuenta_solo_el_3_por_ciento(self):
+        from .aportes import calcular_cuota
+        # Ejemplo de Axis: el plan sale 100.000, el 3% del recibo es 20.000 → paga 80.000
+        t = calcular_cuota(self.dr, [('primeros 6 meses', 100000)], 'recibo_de_sueldo', 'descuento_obra_social', 20000)
+        self.assertIn('primeros 6 meses: paga $80.000 por mes', t)
+        # Desde el bruto: 3% de 500.000 = 15.000
+        t = calcular_cuota(self.dr, [('primeros 6 meses', 186484), ('desde el mes 13', 372968)], 'recibo_de_sueldo',
+                           'sueldo_bruto', 500000)
+        self.assertIn('paga $171.484', t)
+        self.assertIn('desde el mes 13: paga $357.968', t)
+        self.assertIn('ESTIMADO', calcular_cuota(self.dr, [('precio unico', 100000)], 'recibo_de_sueldo',
+                                                 'sueldo_en_mano', 415000))
+        self.assertIn('Falta el dato del recibo', calcular_cuota(self.dr, [('precio unico', 1)], 'recibo_de_sueldo'))
+        # Si el descuento supera al precio, no queda negativo
+        self.assertIn('paga $0', calcular_cuota(self.dr, [('precio unico', 10000)], 'recibo_de_sueldo',
+                                                'descuento_obra_social', 20000))
+
+    def test_monotributo_segun_categoria(self):
+        from .aportes import calcular_cuota, leer_descuentos_monotributo
+        self.dr.descuentos_monotributo = leer_descuentos_monotributo('a=22.500; B=22500\nC = 22500')
+        self.assertEqual(self.dr.descuentos_monotributo, {'A': 22500, 'B': 22500, 'C': 22500})
+        t = calcular_cuota(self.dr, [('primeros 6 meses', 359045)], 'monotributo', categoria='b')
+        self.assertIn('paga $336.545', t)
+        self.assertIn('No hay descuento cargado para la categoría F',
+                      calcular_cuota(self.dr, [('precio unico', 359045)], 'monotributo', categoria='F'))
+        with self.assertRaises(ValueError):
+            leer_descuentos_monotributo('A 22500')
+
+    def test_particular_paga_completo_y_sin_precio_lo_pide(self):
+        from .aportes import calcular_cuota
+        self.assertIn('paga $93.242', calcular_cuota(self.dr, [('precio unico', 93242)], 'particular'))
+        self.assertIn('Falta el precio', calcular_cuota(self.dr, [], 'particular'))
+
+    def test_herramienta_solo_con_tabla_de_precios_y_pantalla(self):
+        from . import herramientas
+        self.dr.precios_columnas = []
+        self.assertNotIn('calcular_cuota', [t['name'] for t in herramientas.definiciones(self.dr, [], [])])
+        self.dr.precios_columnas = ['Plan', 'Precio']
+        self.assertIn('calcular_cuota', [t['name'] for t in herramientas.definiciones(self.dr, [], [])])
+        self.web.post(f'/agente/conocimiento/?agente={self.dr.pk}',
+                      {'accion': 'descuentos_monotributo', 'descuentos_monotributo': 'A=22500, B=22500, C=22500'})
+        self.dr.refresh_from_db()
+        self.assertEqual(self.dr.descuentos_monotributo, {'A': 22500, 'B': 22500, 'C': 22500})
+        r = self.web.get(f'/agente/conocimiento/?agente={self.dr.pk}')
+        self.assertContains(r, 'value="A=22500, B=22500, C=22500"')

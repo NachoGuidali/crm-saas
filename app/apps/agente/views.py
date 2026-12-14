@@ -301,6 +301,14 @@ class ConocimientoView(ModuloMixin, View):
             elif accion == 'plan_borrar':
                 cfg.planes_aporte.filter(pk=request.POST.get('plan')).delete()
                 messages.success(request, 'Plan borrado.')
+            elif accion == 'descuentos_monotributo':
+                from .aportes import leer_descuentos_monotributo
+                try:
+                    cfg.descuentos_monotributo = leer_descuentos_monotributo(request.POST.get('descuentos_monotributo'))
+                except ValueError as e:
+                    raise conocimiento.ErrorConocimiento(str(e))
+                cfg.save(update_fields=['descuentos_monotributo'])
+                messages.success(request, 'Descuentos del monotributo guardados.')
             elif accion == 'factor_en_mano':
                 from .aportes import _d
                 f = _d(request.POST.get('factor_en_mano', '').replace(',', '.'))
@@ -359,6 +367,7 @@ class ConocimientoView(ModuloMixin, View):
         return render(request, 'agente/conocimiento.html', {
             'cfg': cfg, 'docs': docs, 'seccion': 'agente', 'tab': 'conocimiento', 'total_chars': total,
             'tokens_aprox': total // 4, 'muestra': cfg.precios_filas[:15],
+            'monotributo_txt': ', '.join(f'{k}={v}' for k, v in (cfg.descuentos_monotributo or {}).items()),
             'planes_aporte': cfg.planes_aporte.all(), 'tipos_ingreso': [
                 ('descuento_obra_social', 'Descuento "Obra social 3%"'), ('sueldo_bruto', 'Sueldo bruto'),
                 ('sueldo_en_mano', 'Sueldo en mano')], 'prueba_aporte': self._prueba_aporte(request, cfg), 'g': request.GET,

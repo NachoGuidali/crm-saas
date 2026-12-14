@@ -120,6 +120,9 @@ class ConfigAgente(models.Model):
     factor_en_mano = models.DecimalField(
         max_digits=4, decimal_places=2, default=0.83, verbose_name='Sueldo en mano / bruto',
         help_text='Para estimar el bruto cuando la persona solo sabe lo que cobra en mano (bruto = en mano ÷ este número).')
+    descuentos_monotributo = models.JSONField(
+        default=dict, blank=True, verbose_name='Descuento del monotributo por categoría',
+        help_text='Lo que se le descuenta a la cuota a un monotributista según su categoría, ej. {"A": 22500}.')
     presupuesto_diario = models.DecimalField(max_digits=8, decimal_places=2, default=20,
                                              verbose_name='Tope de gasto por día (US$)',
                                              help_text='Al llegar, el agente deja de responder hasta el día siguiente.')

@@ -63,6 +63,10 @@
     <form method="post" class="d-flex gap-2 align-items-center mb-3">{% csrf_token %}<input type="hidden" name="accion" value="factor_en_mano">
       <label class="text-nowrap">Sueldo en mano = bruto ×</label><input type="number" step="0.01" min="0.3" max="1" name="factor_en_mano" value="{{ cfg.factor_en_mano|stringformat:'s' }}" class="form-control form-control-sm" style="width:90px">
       <button class="btn btn-xs btn-outline-primary">Guardar</button><span class="muted">Se usa solo si el lead sabe lo que cobra en mano (es un estimado).</span></form>
+    <form method="post" class="d-flex gap-2 align-items-center mb-1">{% csrf_token %}<input type="hidden" name="accion" value="descuentos_monotributo">
+      <label class="text-nowrap">Descuento del monotributo</label><input name="descuentos_monotributo" value="{{ monotributo_txt }}" placeholder="A=22500, B=22500, C=22500" class="form-control form-control-sm" style="max-width:320px">
+      <button class="btn btn-xs btn-outline-primary">Guardar</button></form>
+    <p class="muted mb-3">Para planes con cuota (tabla de precios): el agente calcula cuánto paga por mes con la herramienta. Con recibo de sueldo se descuenta el monto "Obra social 3%" del recibo; con monotributo, lo de esta lista según la categoría (si la categoría no está, lo calcula el asesor).</p>
     {% if planes_aporte %}<form method="get" action="#aportes" class="row g-2 align-items-end">{% if request.agentes_ia|length > 1 %}<input type="hidden" name="agente" value="{{ cfg.pk }}">{% endif %}
       <div class="col-12 fw-semibold">Probar el cálculo</div>
       <div class="col-md-3"><select name="aporte_tipo" class="form-select form-select-sm">{% for v, t in tipos_ingreso %}<option value="{{ v }}" {% if g.aporte_tipo == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>

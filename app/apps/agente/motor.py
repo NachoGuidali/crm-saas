@@ -107,7 +107,8 @@ def instrucciones(config):
             + '\nPara saber si le alcanza con lo que ya le descuentan, usá calcular_aporte: nunca hagas la cuenta vos.')
     if config.precios_columnas:
         partes.append('## Tabla de precios\nColumnas: ' + ' | '.join(config.precios_columnas)
-                      + f'\n({len(config.precios_filas)} filas: consultalas con consultar_precios.)')
+                      + f'\n({len(config.precios_filas)} filas: consultalas con consultar_precios. Para saber cuánto paga '
+                      'por mes, descontando lo que ya aporta, usá calcular_cuota: nunca restes vos.)')
     if config.leer_recibos:
         partes.append(
             '## Recibos de sueldo\nSi el lead manda su recibo (foto o PDF), leelo con atención y usá registrar_recibo '

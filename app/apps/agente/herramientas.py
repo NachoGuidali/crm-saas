@@ -131,6 +131,23 @@ def definiciones(config, documentos_enviables, formularios_firma):
              'personas': {'type': 'integer', 'description': 'Cuántas personas cubre en total, contando al titular.'},
              'edad_titular': {'type': 'integer', 'description': '0 si no la sabés.'},
              'zona': {'type': 'string', 'enum': ZONAS, 'description': 'amba = CABA o Gran Buenos Aires.'}}))
+    if config.precios_columnas:
+        from .aportes import ETAPAS, MODALIDADES, TIPOS
+        tools.append(_tool(
+            'calcular_cuota',
+            'Calcula cuánto paga por mes un plan con cuota, descontándole lo que ya aporta (el 3% del recibo de sueldo, '
+            'o el monotributo según la categoría). Usala SIEMPRE antes de decirle cuánto paga: primero buscá el precio '
+            'con consultar_precios y pasá esos valores tal cual. Nunca restes vos.',
+            {'precios': {'type': 'array', 'items': {
+                'type': 'object', 'additionalProperties': False, 'required': ['etapa', 'monto'],
+                'properties': {'etapa': {'type': 'string', 'enum': ETAPAS}, 'monto': {'type': 'number'}}},
+                'description': 'Los precios del plan que encontraste en la tabla (uno por etapa si la tabla los separa; '
+                               'si hay uno solo, etapa "precio unico").'},
+             'modalidad': {'type': 'string', 'enum': MODALIDADES},
+             'ingreso_tipo': {'type': 'string', 'enum': [''] + TIPOS,
+                              'description': 'Solo con recibo de sueldo: qué dato del TITULAR tenés. Vacío si no aplica.'},
+             'ingreso_monto': {'type': 'number', 'description': '0 si no aplica.'},
+             'categoria_monotributo': {'type': 'string', 'description': 'Solo monotributo: la letra (A, B, C…). Vacío si no aplica.'}}))
     if config.leer_recibos:
         tools.append(_tool(
             'registrar_recibo',
@@ -177,7 +194,7 @@ def ejecutar(ctx, nombre, entrada):
         'descartar_lead': _descartar, 'pedir_ayuda_humano': _pedir_ayuda, 'marcar_pendiente': _pendiente,
         'enviar_documento': _enviar_documento, 'enviar_formulario_firma': _enviar_firma,
         'registrar_recibo': _registrar_recibo, 'buscar_prestadores_cercanos': _buscar_cercanos,
-        'calcular_aporte': _calcular_aporte,
+        'calcular_aporte': _calcular_aporte, 'calcular_cuota': _calcular_cuota,
     }.get(nombre)
     if fn is None:
         return f'Herramienta desconocida: {nombre}', True
@@ -289,6 +306,17 @@ def _calcular_aporte(ctx, entrada):
     if not ctx.simulado:
         _actividad(ctx, 'Agente IA calculó el aporte (estimado):\n' + texto.split('\nMejor opción')[0]
                    + f'\nResultado: {mejor.nombre + " sin cuota" if mejor else "no llega a ningún plan sin cuota"}.')
+    return texto
+
+
+def _calcular_cuota(ctx, entrada):
+    from .aportes import calcular_cuota
+    precios = [(p.get('etapa'), p.get('monto')) for p in entrada.get('precios') or []]
+    texto = calcular_cuota(ctx.config, precios, entrada.get('modalidad'), entrada.get('ingreso_tipo') or '',
+                           entrada.get('ingreso_monto') or 0, entrada.get('categoria_monotributo') or '')
+    ctx.acciones.append(f'Calculó la cuota ({entrada.get("modalidad")})')
+    if not ctx.simulado and texto.startswith('Cuota mensual'):
+        _actividad(ctx, 'Agente IA calculó la cuota (estimado):\n' + texto.split('\nDale el número')[0])
     return texto
 
 

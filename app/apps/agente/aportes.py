@@ -74,3 +74,75 @@ def calcular(agente, ingresos, personas, edad_titular=0, zona='no_se'):
              + ' No le muestres esta cuenta ni los términos internos (aporte por persona, coeficiente): decile en '
                'palabras simples si le alcanza con lo que ya le descuentan, y para qué plan.')
     return texto, mejor
+
+
+# ── Cuota con superador ───────────────────────────────────────────────────
+# Plan con cuota: al precio de la tabla se le descuenta lo que ya aporta. Con recibo de sueldo se descuenta solo el
+# monto "Obra social 3%" del recibo (no el aporte completo); con monotributo, lo que deriva según la categoría.
+
+RECIBO, MONOTRIBUTO, PARTICULAR = 'recibo_de_sueldo', 'monotributo', 'particular'
+MODALIDADES = [RECIBO, MONOTRIBUTO, PARTICULAR]
+ETAPAS = ['primeros 6 meses', 'meses 7 a 12', 'desde el mes 13', 'precio unico']
+
+
+def leer_descuentos_monotributo(texto):
+    """'A=22500, B=22500; C=22500' → {'A': 22500, ...}. Error si algo no se entiende."""
+    res = {}
+    for parte in str(texto or '').replace(';', ',').replace('\n', ',').split(','):
+        if not parte.strip():
+            continue
+        if '=' not in parte:
+            raise ValueError(f'No entiendo "{parte.strip()}": usá el formato A=22500.')
+        cat, monto = (x.strip() for x in parte.split('=', 1))
+        monto = _d(monto.replace('.', '').replace(',', '.'))
+        if not cat or monto <= 0:
+            raise ValueError(f'No entiendo "{parte.strip()}": usá el formato A=22500.')
+        res[cat.upper()] = int(monto)
+    return res
+
+
+def descuento_recibo(tipo, monto, factor_en_mano):
+    """El monto 'Obra social 3%' del recibo (o estimado desde el bruto o el sueldo en mano)."""
+    monto = _d(monto)
+    if tipo == DESCUENTO:
+        return monto
+    bruto = monto if tipo == BRUTO else monto / (_d(factor_en_mano) or Decimal('0.83'))
+    return bruto * 3 / 100
+
+
+def calcular_cuota(agente, precios, modalidad, ingreso_tipo='', ingreso_monto=0, categoria=''):
+    """precios = [(etapa, monto)] del plan, sacados de la tabla. Devuelve el texto para el agente."""
+    precios = [(e, _d(m)) for e, m in precios if _d(m) > 0]
+    if not precios:
+        return 'Falta el precio del plan: buscalo primero con consultar_precios y pasá el valor de la tabla.'
+    estimado = False
+    if modalidad == RECIBO:
+        if ingreso_tipo not in TIPOS or _d(ingreso_monto) <= 0:
+            return ('Falta el dato del recibo del titular (el monto "Obra social 3%", o el sueldo bruto, o lo que '
+                    'cobra en mano): pedíselo.')
+        desc = descuento_recibo(ingreso_tipo, ingreso_monto, agente.factor_en_mano)
+        estimado = ingreso_tipo == EN_MANO
+        origen = f'el 3% de obra social del recibo ({plata(desc)}' + (
+            ', estimado desde el ' + NOMBRES[ingreso_tipo] + ')' if ingreso_tipo != DESCUENTO else ')')
+    elif modalidad == MONOTRIBUTO:
+        tabla = agente.descuentos_monotributo or {}
+        cat = str(categoria or '').strip().upper()
+        if not cat:
+            return 'Falta la categoría del monotributo: preguntásela (A, B, C…).'
+        if cat not in tabla:
+            return (f'No hay descuento cargado para la categoría {cat} del monotributo: no des la cuota, decile que '
+                    'el asesor se la calcula.')
+        desc = Decimal(tabla[cat])
+        origen = f'lo que aporta con el monotributo categoría {cat} ({plata(desc)})'
+    else:
+        desc, origen = Decimal(0), None
+    lineas = []
+    for etapa, precio in precios:
+        cuota = max(precio - desc, Decimal(0))
+        detalle = f' (precio {plata(precio)} − {plata(desc)})' if desc else ''
+        lineas.append(f'- {etapa}: paga {plata(cuota)} por mes{detalle}.')
+    texto = ('Cuota mensual' + (f', descontando {origen}' if origen else ' (particular: paga el precio completo)')
+             + ':\n' + '\n'.join(lineas))
+    if estimado:
+        texto += '\nEs un ESTIMADO (sale del sueldo en mano): decilo así; el asesor lo confirma con el recibo.'
+    return texto + ('\nDale el número que paga por mes, no la cuenta. El asesor confirma el valor final.')
