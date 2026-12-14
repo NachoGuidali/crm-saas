@@ -33,4 +33,46 @@
     </div>
   </div>
 </div>
+<div class="card mt-3" id="aportes"><div class="card-header">Cálculo de aportes <span class="muted small">— planes que se pagan con lo que ya le descuentan del recibo</span></div>
+  <div class="card-body small">
+    <p class="muted mb-2">Con estas reglas el agente calcula (con la herramienta, no de memoria) si al lead le alcanza para un plan sin pagar cuota. Aporte = descuento "Obra social 3%" ÷ 3 × coeficiente, o sueldo bruto × coeficiente ÷ 100. Se compara contra el mínimo × cantidad de personas. El primero que alcanza (por orden) es el que ofrece.</p>
+    <div class="table-responsive"><table class="table table-sm align-middle small mb-2">
+      <thead><tr><th>Plan</th><th>Mínimo por persona ($)</th><th>Coeficiente</th><th>Edad</th><th>Solo AMBA</th><th>Nota</th><th>Orden</th><th>Activo</th><th></th></tr></thead>
+      <tbody>{% for p in planes_aporte %}<tr><td class="d-none"><form method="post" id="plan{{ p.pk }}">{% csrf_token %}<input type="hidden" name="accion" value="plan_guardar"><input type="hidden" name="plan" value="{{ p.pk }}"></form></td>
+        <td style="min-width:150px"><input form="plan{{ p.pk }}" name="nombre" value="{{ p.nombre }}" class="form-control form-control-sm" required></td>
+        <td><input form="plan{{ p.pk }}" type="number" step="0.01" min="0" name="minimo_por_persona" value="{{ p.minimo_por_persona|stringformat:'s' }}" class="form-control form-control-sm" required></td>
+        <td style="width:90px"><input form="plan{{ p.pk }}" type="number" step="0.001" min="0" name="coeficiente" value="{{ p.coeficiente|stringformat:'s' }}" class="form-control form-control-sm" required></td>
+        <td class="text-nowrap"><input form="plan{{ p.pk }}" type="number" min="0" name="edad_min" value="{{ p.edad_min }}" class="form-control form-control-sm d-inline-block" style="width:62px"> a <input form="plan{{ p.pk }}" type="number" min="0" name="edad_max" value="{{ p.edad_max }}" class="form-control form-control-sm d-inline-block" style="width:62px"></td>
+        <td><input form="plan{{ p.pk }}" type="checkbox" class="form-check-input" name="solo_amba" {% if p.solo_amba %}checked{% endif %}></td>
+        <td style="min-width:150px"><input form="plan{{ p.pk }}" name="nota" value="{{ p.nota }}" placeholder="ej. con coseguros" class="form-control form-control-sm"></td>
+        <td style="width:70px"><input form="plan{{ p.pk }}" type="number" min="0" name="orden" value="{{ p.orden }}" class="form-control form-control-sm"></td>
+        <td><input form="plan{{ p.pk }}" type="checkbox" class="form-check-input" name="activo" {% if p.activo %}checked{% endif %}></td>
+        <td class="text-nowrap"><button form="plan{{ p.pk }}" class="btn btn-xs btn-outline-primary">Guardar</button>
+          <button form="plan{{ p.pk }}" name="accion" value="plan_borrar" class="btn btn-link btn-sm text-danger p-0 ms-1" onclick="return confirm('¿Borrar el plan?')"><i class="bi bi-trash3"></i></button></td>
+      </tr>{% endfor %}
+      <tr><td class="d-none"><form method="post" id="plan-nuevo">{% csrf_token %}<input type="hidden" name="accion" value="plan_guardar"><input type="hidden" name="activo" value="on"></form></td>
+        <td style="min-width:150px"><input form="plan-nuevo" name="nombre" placeholder="Nuevo plan (ej. Blanco)" class="form-control form-control-sm" required></td>
+        <td><input form="plan-nuevo" type="number" step="0.01" min="0" name="minimo_por_persona" placeholder="32000" class="form-control form-control-sm" required></td>
+        <td><input form="plan-nuevo" type="number" step="0.001" min="0" name="coeficiente" value="7.65" class="form-control form-control-sm" required></td>
+        <td class="text-nowrap"><input form="plan-nuevo" type="number" min="0" name="edad_min" value="18" class="form-control form-control-sm d-inline-block" style="width:62px"> a <input form="plan-nuevo" type="number" min="0" name="edad_max" value="58" class="form-control form-control-sm d-inline-block" style="width:62px"></td>
+        <td><input form="plan-nuevo" type="checkbox" class="form-check-input" name="solo_amba"></td>
+        <td style="min-width:150px"><input form="plan-nuevo" name="nota" placeholder="ej. con coseguros" class="form-control form-control-sm"></td>
+        <td><input form="plan-nuevo" type="number" min="0" name="orden" value="{{ planes_aporte|length }}" class="form-control form-control-sm"></td>
+        <td></td><td><button form="plan-nuevo" class="btn btn-xs btn-primary"><i class="bi bi-plus"></i> Agregar</button></td>
+      </tr></tbody></table></div>
+    <form method="post" class="d-flex gap-2 align-items-center mb-3">{% csrf_token %}<input type="hidden" name="accion" value="factor_en_mano">
+      <label class="text-nowrap">Sueldo en mano = bruto ×</label><input type="number" step="0.01" min="0.3" max="1" name="factor_en_mano" value="{{ cfg.factor_en_mano|stringformat:'s' }}" class="form-control form-control-sm" style="width:90px">
+      <button class="btn btn-xs btn-outline-primary">Guardar</button><span class="muted">Se usa solo si el lead sabe lo que cobra en mano (es un estimado).</span></form>
+    {% if planes_aporte %}<form method="get" action="#aportes" class="row g-2 align-items-end">{% if request.agentes_ia|length > 1 %}<input type="hidden" name="agente" value="{{ cfg.pk }}">{% endif %}
+      <div class="col-12 fw-semibold">Probar el cálculo</div>
+      <div class="col-md-3"><select name="aporte_tipo" class="form-select form-select-sm">{% for v, t in tipos_ingreso %}<option value="{{ v }}" {% if g.aporte_tipo == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="col-md-2"><input type="number" step="0.01" name="aporte_monto" value="{{ g.aporte_monto }}" placeholder="Monto" class="form-control form-control-sm" required></div>
+      <div class="col-md-3"><input type="number" step="0.01" name="aporte_monto2" value="{{ g.aporte_monto2 }}" placeholder="Bruto de la pareja (opcional)" class="form-control form-control-sm"><input type="hidden" name="aporte_tipo2" value="sueldo_bruto"></div>
+      <div class="col-md-1"><input type="number" min="1" name="aporte_personas" value="{{ g.aporte_personas|default:1 }}" title="Personas" placeholder="Personas" class="form-control form-control-sm"></div>
+      <div class="col-md-1"><input type="number" min="0" name="aporte_edad" value="{{ g.aporte_edad }}" placeholder="Edad" class="form-control form-control-sm"></div>
+      <div class="col-md-1"><select name="aporte_zona" class="form-select form-select-sm"><option value="amba">AMBA</option><option value="otra" {% if g.aporte_zona == 'otra' %}selected{% endif %}>Otra</option></select></div>
+      <div class="col-md-1"><button class="btn btn-sm btn-outline-primary w-100">Calcular</button></div>
+    </form>
+    {% if prueba_aporte %}<pre class="mt-2 mb-0 p-2 rounded" style="white-space:pre-wrap;background:var(--bg3,#f1f3f5)">{{ prueba_aporte }}</pre>{% endif %}{% endif %}
+  </div></div>
 {% endblock %}

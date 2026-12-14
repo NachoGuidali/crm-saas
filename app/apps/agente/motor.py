@@ -100,6 +100,11 @@ def instrucciones(config):
     campos = [f'- {etiqueta}' + (' (OBLIGATORIO para derivar)' if clave in obligatorios else '')
               for clave, etiqueta, _, _ in herramientas.campos_disponibles(config) if clave != herramientas.CAMPO_OBSERVACION]
     partes.append('## Datos que tenés que conseguir del lead\n' + '\n'.join(campos))
+    planes = list(config.planes_aporte.filter(activo=True))
+    if planes:
+        partes.append('## Planes que se pagan con los aportes\n' + '\n'.join(
+            f'- {p.nombre}' + (f' ({p.nota})' if p.nota else '') for p in planes)
+            + '\nPara saber si le alcanza con lo que ya le descuentan, usá calcular_aporte: nunca hagas la cuenta vos.')
     if config.precios_columnas:
         partes.append('## Tabla de precios\nColumnas: ' + ' | '.join(config.precios_columnas)
                       + f'\n({len(config.precios_filas)} filas: consultalas con consultar_precios.)')

@@ -117,6 +117,9 @@ class ConfigAgente(models.Model):
     max_turnos = models.PositiveSmallIntegerField(
         default=40, verbose_name='Máximo de respuestas por chat',
         help_text='Al llegar, pasa el chat a una persona (evita charlas eternas).')
+    factor_en_mano = models.DecimalField(
+        max_digits=4, decimal_places=2, default=0.83, verbose_name='Sueldo en mano / bruto',
+        help_text='Para estimar el bruto cuando la persona solo sabe lo que cobra en mano (bruto = en mano ÷ este número).')
     presupuesto_diario = models.DecimalField(max_digits=8, decimal_places=2, default=20,
                                              verbose_name='Tope de gasto por día (US$)',
                                              help_text='Al llegar, el agente deja de responder hasta el día siguiente.')
@@ -280,6 +283,29 @@ class SeguimientoAgente(models.Model):
 
 def _slug():
     return secrets.token_urlsafe(5).lower().replace('_', '').replace('-', '')[:8]
+
+
+class PlanAporte(models.Model):
+    """Un plan que se paga con los aportes del recibo: el mínimo que tiene que llegar por persona."""
+    agente = models.ForeignKey(ConfigAgente, on_delete=models.CASCADE, related_name='planes_aporte')
+    nombre = models.CharField(max_length=60)
+    minimo_por_persona = models.DecimalField(max_digits=12, decimal_places=2,
+                                             help_text='Aporte mensual mínimo que tiene que llegar por cada persona cubierta.')
+    coeficiente = models.DecimalField(max_digits=6, decimal_places=3, default=7.65,
+                                      help_text='Qué % del sueldo bruto llega a la cobertura (ej. 7,65). '
+                                                'Desde el recibo: descuento "Obra social 3%" ÷ 3 × este número.')
+    edad_min = models.PositiveSmallIntegerField(default=18)
+    edad_max = models.PositiveSmallIntegerField(default=99)
+    solo_amba = models.BooleanField(default=False)
+    nota = models.CharField(max_length=200, blank=True, help_text='Ej. "con coseguros". El agente lo menciona al ofrecerlo.')
+    orden = models.PositiveSmallIntegerField(default=0, help_text='El primero que alcanza es el que se ofrece.')
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['orden', 'pk']
+
+    def __str__(self):
+        return self.nombre
 
 
 class EnlaceRotativo(models.Model):

@@ -296,12 +296,61 @@ class ConocimientoView(ModuloMixin, View):
                 cfg.precios_url, cfg.precios_columnas, cfg.precios_filas = '', [], []
                 cfg.save(update_fields=['precios_url', 'precios_columnas', 'precios_filas'])
                 messages.success(request, 'Tabla de precios borrada.')
+            elif accion == 'plan_guardar':
+                self._guardar_plan(request, cfg)
+            elif accion == 'plan_borrar':
+                cfg.planes_aporte.filter(pk=request.POST.get('plan')).delete()
+                messages.success(request, 'Plan borrado.')
+            elif accion == 'factor_en_mano':
+                from .aportes import _d
+                f = _d(request.POST.get('factor_en_mano', '').replace(',', '.'))
+                if not Decimal('0.3') <= f <= 1:
+                    raise conocimiento.ErrorConocimiento('El factor tiene que estar entre 0,30 y 1 (ej. 0,83).')
+                cfg.factor_en_mano = f
+                cfg.save(update_fields=['factor_en_mano'])
+                messages.success(request, 'Factor guardado.')
             elif accion == 'doc_borrar':
                 cfg.documentos.filter(pk=request.POST.get('doc')).delete()
                 messages.success(request, 'Documento borrado.')
         except conocimiento.ErrorConocimiento as e:
             messages.error(request, str(e))
         return redirect('agente:conocimiento')
+
+    @staticmethod
+    def _guardar_plan(request, cfg):
+        from .aportes import _d
+        from .models import PlanAporte
+        pk = request.POST.get('plan')
+        plan = get_object_or_404(cfg.planes_aporte, pk=pk) if pk else PlanAporte(agente=cfg)
+        num = lambda k: _d((request.POST.get(k) or '').replace(',', '.'))  # los inputs son type=number
+        plan.nombre = (request.POST.get('nombre') or '').strip()[:60]
+        plan.minimo_por_persona, plan.coeficiente = num('minimo_por_persona'), num('coeficiente')
+        try:
+            plan.edad_min, plan.edad_max = int(request.POST.get('edad_min') or 18), int(request.POST.get('edad_max') or 99)
+            plan.orden = int(request.POST.get('orden') or 0)
+        except ValueError:
+            raise conocimiento.ErrorConocimiento('Edad y orden van en números enteros.')
+        plan.solo_amba, plan.activo = bool(request.POST.get('solo_amba')), bool(request.POST.get('activo'))
+        plan.nota = (request.POST.get('nota') or '').strip()[:200]
+        if not plan.nombre or plan.minimo_por_persona <= 0 or not 0 < plan.coeficiente < 100:
+            raise conocimiento.ErrorConocimiento('Completá el nombre, el mínimo por persona y el coeficiente (ej. 7,65).')
+        plan.save()
+        messages.success(request, f'Plan "{plan}" guardado.')
+
+    def _prueba_aporte(self, request, cfg):
+        from .aportes import ZONAS, calcular
+        g = request.GET
+        if not g.get('aporte_monto'):
+            return None
+        try:
+            personas, edad = int(g.get('aporte_personas') or 1), int(g.get('aporte_edad') or 0)
+        except ValueError:
+            personas, edad = 1, 0
+        ingresos = [(g.get('aporte_tipo'), g.get('aporte_monto', '').replace(',', '.'))]
+        if g.get('aporte_monto2'):
+            ingresos.append((g.get('aporte_tipo2'), g.get('aporte_monto2', '').replace(',', '.')))
+        zona = g.get('aporte_zona') if g.get('aporte_zona') in ZONAS else 'no_se'
+        return calcular(cfg, ingresos, personas, edad, zona)[0]
 
     def _render(self, request):
         cfg = self.cfg
@@ -310,6 +359,9 @@ class ConocimientoView(ModuloMixin, View):
         return render(request, 'agente/conocimiento.html', {
             'cfg': cfg, 'docs': docs, 'seccion': 'agente', 'tab': 'conocimiento', 'total_chars': total,
             'tokens_aprox': total // 4, 'muestra': cfg.precios_filas[:15],
+            'planes_aporte': cfg.planes_aporte.all(), 'tipos_ingreso': [
+                ('descuento_obra_social', 'Descuento "Obra social 3%"'), ('sueldo_bruto', 'Sueldo bruto'),
+                ('sueldo_en_mano', 'Sueldo en mano')], 'prueba_aporte': self._prueba_aporte(request, cfg), 'g': request.GET,
         })
 
 

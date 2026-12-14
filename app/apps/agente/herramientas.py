@@ -116,6 +116,21 @@ def definiciones(config, documentos_enviables, formularios_firma):
               'podés resolver o no sabés la respuesta. Avisale que en breve lo atiende una persona.',
               {'motivo': {'type': 'string'}}),
     ]
+    if config.planes_aporte.filter(activo=True).exists():
+        from .aportes import TIPOS, ZONAS
+        ingreso = {'type': 'object', 'additionalProperties': False, 'required': ['tipo', 'monto'],
+                   'properties': {'tipo': {'type': 'string', 'enum': TIPOS}, 'monto': {'type': 'number'}}}
+        tools.append(_tool(
+            'calcular_aporte',
+            'Calcula si con lo que ya le descuentan del sueldo le alcanza para un plan sin pagar cuota, y para cuál. '
+            'Usala SIEMPRE antes de decirle si le alcanza: nunca hagas esta cuenta vos.',
+            {'ingresos': {'type': 'array', 'items': ingreso,
+                          'description': 'Uno por cada persona del grupo que trabaja con recibo de sueldo (titular y, si '
+                                         'trabaja, su pareja). Preferí el descuento "Obra social 3%" del recibo; si no, '
+                                         'el bruto; si no, lo que cobra en mano.'},
+             'personas': {'type': 'integer', 'description': 'Cuántas personas cubre en total, contando al titular.'},
+             'edad_titular': {'type': 'integer', 'description': '0 si no la sabés.'},
+             'zona': {'type': 'string', 'enum': ZONAS, 'description': 'amba = CABA o Gran Buenos Aires.'}}))
     if config.leer_recibos:
         tools.append(_tool(
             'registrar_recibo',
@@ -162,6 +177,7 @@ def ejecutar(ctx, nombre, entrada):
         'descartar_lead': _descartar, 'pedir_ayuda_humano': _pedir_ayuda, 'marcar_pendiente': _pendiente,
         'enviar_documento': _enviar_documento, 'enviar_formulario_firma': _enviar_firma,
         'registrar_recibo': _registrar_recibo, 'buscar_prestadores_cercanos': _buscar_cercanos,
+        'calcular_aporte': _calcular_aporte,
     }.get(nombre)
     if fn is None:
         return f'Herramienta desconocida: {nombre}', True
@@ -262,6 +278,18 @@ def _buscar_cercanos(ctx, entrada):
     e = {k: str(entrada.get(k) or '').strip() for k in ('localidad', 'partido', 'direccion', 'plan', 'tipo')}
     ctx.acciones.append(f'Buscó prestadores cerca de {e["localidad"] or "?"}')
     return cartilla.cercanos(ctx.config, **e)
+
+
+def _calcular_aporte(ctx, entrada):
+    from .aportes import calcular
+    ingresos = [(i.get('tipo'), i.get('monto')) for i in entrada.get('ingresos') or []]
+    texto, mejor = calcular(ctx.config, ingresos, entrada.get('personas') or 1, int(entrada.get('edad_titular') or 0),
+                            entrada.get('zona') or 'no_se')
+    ctx.acciones.append(f'Calculó el aporte: {mejor.nombre if mejor else "no llega sin cuota"}')
+    if not ctx.simulado:
+        _actividad(ctx, 'Agente IA calculó el aporte (estimado):\n' + texto.split('\nMejor opción')[0]
+                   + f'\nResultado: {mejor.nombre + " sin cuota" if mejor else "no llega a ningún plan sin cuota"}.')
+    return texto
 
 
 def _programar_seguimiento(ctx, entrada):
