@@ -56,7 +56,13 @@
       pensando.remove();
       nota(`Respondió en ${Math.round((Date.now() - t0) / 1000)} s`);
       d.mensajes.forEach(m => { burbuja('agente', m); historial.push({de: 'agente', texto: m}); });
-      d.herramientas.forEach(h => nota(`🔧 ${h.nombre}${h.error ? ' (error)' : ''}`));
+      d.herramientas.forEach(h => {  // clic para ver qué le pidió a la herramienta y qué le devolvió
+        const n = nota(''); const det = document.createElement('details'), s = document.createElement('summary');
+        s.textContent = `🔧 ${h.nombre}${h.error ? ' (error)' : ''}`; s.style.cursor = 'pointer';
+        const pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;font-size:.75rem;margin:.25rem 0 0;text-align:left';
+        pre.textContent = 'Pidió: ' + JSON.stringify(h.entrada) + '\n\nRecibió: ' + (h.resultado || '');
+        det.append(s, pre); n.appendChild(det);
+      });
       if (d.rechazo) nota('⚠ El modelo no quiso responder: en un chat real pasaría a una persona.');
       datos = d.datos || datos; acciones = acciones.concat(d.acciones || []); costo += parseFloat(d.costo || 0);
       if (d.resultado) nota({derivado: '✅ Derivado al asesor', descartado: '⛔ Lead descartado', humano: '🙋 Pasado a una persona', pendiente: '⏳ Pendiente: le vuelve a escribir en la fecha acordada'}[d.resultado] || d.resultado);

@@ -280,9 +280,11 @@ def _cliente(config):
     return anthropic.Anthropic(api_key=key, timeout=120.0, max_retries=2)
 
 
-def _crear(cliente, config, system, tools, mensajes):
+def _crear(cliente, config, system, tools, mensajes, sin_herramientas=False):
     kwargs = dict(model=config.modelo, max_tokens=16000, system=system, tools=tools, messages=mensajes,
                   output_config={'effort': config.esfuerzo})
+    if sin_herramientas:  # última vuelta: tiene que contestarle al lead sí o sí
+        kwargs['tool_choice'] = {'type': 'none'}
     if config.modelo in CON_FALLBACK:
         return cliente.beta.messages.create(betas=['server-side-fallback-2026-07-01'], fallbacks='default', **kwargs)
     return cliente.messages.create(**kwargs)
@@ -310,8 +312,8 @@ def pensar(ctx, mensajes, cliente=None):
     system = [{'type': 'text', 'text': instrucciones(cfg), 'cache_control': {'type': 'ephemeral'}}]
     usage = {'entrada': 0, 'salida': 0, 'cache_lectura': 0, 'cache_escritura': 0}
     textos, usadas, request_id, rechazo = [], [], '', False
-    for _ in range(MAX_VUELTAS):
-        resp = _crear(cliente, cfg, system, tools, mensajes)
+    for vuelta in range(MAX_VUELTAS):
+        resp = _crear(cliente, cfg, system, tools, mensajes, sin_herramientas=vuelta == MAX_VUELTAS - 1)
         request_id = getattr(resp, '_request_id', '') or request_id
         u = resp.usage
         usage['entrada'] += u.input_tokens or 0
@@ -329,7 +331,7 @@ def pensar(ctx, mensajes, cliente=None):
         resultados = []
         for b in llamadas:
             salida, es_error = herramientas.ejecutar(ctx, b.name, b.input)
-            usadas.append({'nombre': b.name, 'entrada': b.input, 'resultado': salida[:500], 'error': es_error})
+            usadas.append({'nombre': b.name, 'entrada': b.input, 'resultado': salida[:1500], 'error': es_error})
             resultados.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': salida, 'is_error': es_error})
         mensajes.append({'role': 'user', 'content': resultados})
     if not textos and not rechazo:
@@ -387,11 +389,13 @@ def _pensar_openai(ctx, cliente, instr, tools, mensajes):
     tools_oa = _tools_openai(tools)
     usage = {'entrada': 0, 'salida': 0, 'cache_lectura': 0, 'cache_escritura': 0}
     textos, usadas, request_id, rechazo = [], [], '', False
-    for _ in range(MAX_VUELTAS):
+    for vuelta in range(MAX_VUELTAS):
         # store=False: OpenAI no guarda la conversación; el razonamiento vuelve cifrado para reenviarlo en el ciclo.
         resp = cliente.responses.create(model=cfg.modelo, instructions=instr, input=entrada, tools=tools_oa,
                                         reasoning={'effort': cfg.esfuerzo}, max_output_tokens=16000, store=False,
-                                        include=['reasoning.encrypted_content'])
+                                        include=['reasoning.encrypted_content'],
+                                        # última vuelta: tiene que contestarle al lead sí o sí
+                                        tool_choice='none' if vuelta == MAX_VUELTAS - 1 else 'auto')
         request_id = getattr(resp, '_request_id', '') or request_id
         u = resp.usage
         cacheados = getattr(getattr(u, 'input_tokens_details', None), 'cached_tokens', 0) or 0
@@ -417,7 +421,7 @@ def _pensar_openai(ctx, cliente, instr, tools, mensajes):
             except ValueError:
                 args = {}
             salida, es_error = herramientas.ejecutar(ctx, item.name, args)
-            usadas.append({'nombre': item.name, 'entrada': args, 'resultado': salida[:500], 'error': es_error})
+            usadas.append({'nombre': item.name, 'entrada': args, 'resultado': salida[:1500], 'error': es_error})
             entrada.append({'type': 'function_call_output', 'call_id': item.call_id, 'output': salida})
     if not textos and not rechazo:
         _sin_texto(f'estado {getattr(resp, "status", "?")}', getattr(resp, 'incomplete_details', None),

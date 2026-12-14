@@ -100,6 +100,37 @@ def _norm(s):
     return re.sub(r'\s+', ' ', s).strip()
 
 
+_RANGO = re.compile(r'(\d+)\s*(?:-|–|a)\s*(\d+)')
+
+
+def _coincide(termino, texto):
+    """El término está en la fila. Un número suelto (ej. una edad) también coincide con un rango que lo incluye."""
+    if termino in texto:
+        return True
+    if termino.isdigit():
+        n = int(termino)
+        return any(int(a) <= n <= int(b) for a, b in _RANGO.findall(texto))
+    return False
+
+
+def buscar_precios_aprox(config, terminos):
+    """Como buscar_precios, pero si ninguna fila tiene todos los términos devuelve las que tienen más, y cuáles
+    términos no aparecieron: (filas, faltantes)."""
+    terminos = [_norm(t) for t in terminos or [] if str(t).strip()]
+    mejores, maximo = [], -1
+    for f in config.precios_filas or []:
+        texto = ' | '.join(_norm(c) for c in f)
+        n = sum(_coincide(t, texto) for t in terminos)
+        if n > maximo:
+            mejores, maximo = [f], n
+        elif n == maximo:
+            mejores.append(f)
+    if maximo <= 0 and terminos:
+        return [], terminos
+    faltan = [t for t in terminos if not any(_coincide(t, ' | '.join(_norm(c) for c in f)) for f in mejores)]
+    return mejores, faltan
+
+
 def buscar_precios(config, terminos):
     """Filas donde aparecen TODOS los términos (sin importar mayúsculas ni acentos)."""
     terminos = [_norm(t) for t in terminos or [] if str(t).strip()]
@@ -107,6 +138,6 @@ def buscar_precios(config, terminos):
     encontradas = []
     for f in filas:
         texto = ' | '.join(_norm(c) for c in f)
-        if all(t in texto for t in terminos):
+        if all(_coincide(t, texto) for t in terminos):
             encontradas.append(f)
     return encontradas

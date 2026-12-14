@@ -154,3 +154,50 @@ class CuotaTests(AportesBase):
         self.assertEqual(self.dr.descuentos_monotributo, {'A': 22500, 'B': 22500, 'C': 22500})
         r = self.web.get(f'/agente/conocimiento/?agente={self.dr.pk}')
         self.assertContains(r, 'value="A=22500, B=22500, C=22500"')
+
+
+class BusquedaYVueltasTests(AportesBase):
+    def setUp(self):
+        super().setUp()
+        self.dr.precios_columnas = ['Plan', 'Modalidad', 'Grupo', 'Edad del titular', 'Precio']
+        self.dr.precios_filas = [
+            ['Plan 2000', 'Monotributo', 'Individual', '25-35', '$135.855'],
+            ['Plan 2000', 'Monotributo', 'Individual', '36-45', '$194.078'],
+            ['Plan 2000', 'Particular', 'Individual', '25-35', '$130.539'],
+        ]
+
+    def test_una_edad_suelta_coincide_con_su_rango(self):
+        from .conocimiento import buscar_precios
+        filas = buscar_precios(self.dr, ['plan 2000', 'monotributo', '31'])
+        self.assertEqual([f[4] for f in filas], ['$135.855'])
+
+    def test_sin_coincidencia_total_devuelve_las_mas_parecidas(self):
+        from .herramientas import _consultar_precios
+        ctx = mock.Mock(config=self.dr)
+        t = _consultar_precios(ctx, {'terminos': ['Plan 2000', 'Monotributo', 'categoria B', '31']})
+        self.assertIn('no aparece: categoria b', t)
+        self.assertIn('$135.855', t)
+        self.assertNotIn('$194.078', t)
+
+    def test_la_ultima_vuelta_obliga_a_contestar(self):
+        from . import motor
+        buscar = respuesta(tool('consultar_precios', {'terminos': ['x']}))
+        claude = ClaudeFalso(*([buscar] * (motor.MAX_VUELTAS - 1)), respuesta(texto('El asesor te confirma el valor.')))
+        ctx = mock.Mock(config=self.dr, simulado=True, acciones=[])
+        with mock.patch('apps.agente.herramientas.ejecutar', return_value=('sin datos', False)):
+            res = motor.pensar(ctx, [{'role': 'user', 'content': 'hola'}], cliente=claude)
+        self.assertEqual(res.textos, ['El asesor te confirma el valor.'])
+        self.assertNotIn('tool_choice', claude.llamadas[0])
+        self.assertEqual(claude.llamadas[-1]['tool_choice'], {'type': 'none'})
+
+    def test_la_ultima_vuelta_obliga_a_contestar_con_gpt(self):
+        from . import motor
+        from .tests import OpenAIFalso, oa_respuesta, oa_texto, oa_tool
+        self.dr.modelo = 'gpt-6.1-sol'
+        buscar = oa_respuesta(oa_tool('consultar_precios', {'terminos': ['x']}))
+        oa = OpenAIFalso(*([buscar] * (motor.MAX_VUELTAS - 1)), oa_respuesta(oa_texto('El asesor te lo confirma.')))
+        ctx = mock.Mock(config=self.dr, simulado=True, acciones=[])
+        with mock.patch('apps.agente.herramientas.ejecutar', return_value=('sin datos', False)):
+            res = motor.pensar(ctx, [{'role': 'user', 'content': 'hola'}], cliente=oa)
+        self.assertEqual(res.textos, ['El asesor te lo confirma.'])
+        self.assertEqual([l['tool_choice'] for l in oa.llamadas][-2:], ['auto', 'none'])

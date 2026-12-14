@@ -276,15 +276,19 @@ def _guardar_datos(ctx, entrada):
 
 
 def _consultar_precios(ctx, entrada):
-    from .conocimiento import MAX_RESULTADOS, buscar_precios
+    from .conocimiento import MAX_RESULTADOS, buscar_precios_aprox
     cfg = ctx.config
     if not cfg.precios_filas:
         return 'No hay tabla de precios cargada: no des precios, decile que un asesor se lo confirma.'
-    filas = buscar_precios(cfg, entrada.get('terminos'))
+    filas, faltan = buscar_precios_aprox(cfg, entrada.get('terminos'))
     if not filas:
-        return ('Sin resultados para esos términos. Columnas de la tabla: ' + ' | '.join(cfg.precios_columnas)
-                + '. Probá con menos términos o con otras palabras.')
+        return ('Ninguna fila tiene esos términos. Columnas de la tabla: ' + ' | '.join(cfg.precios_columnas)
+                + '. Probá con palabras que estén en la tabla. Si después de 2 búsquedas no aparece, no busques más: '
+                  'decile que el asesor le confirma el valor.')
     cab = ' | '.join(cfg.precios_columnas)
+    if faltan:
+        cab = (f'NINGUNA fila tiene todos los términos: estas son las más parecidas (no aparece: {", ".join(faltan)}). '
+               'Si ninguna es la que buscás, no sigas buscando: el asesor confirma el valor.\n' + cab)
     cuerpo = '\n'.join(' | '.join(f) for f in filas[:MAX_RESULTADOS])
     extra = f'\n(Hay {len(filas)} filas: mostré {MAX_RESULTADOS}. Refiná la búsqueda.)' if len(filas) > MAX_RESULTADOS else ''
     return f'{cab}\n{cuerpo}{extra}'
