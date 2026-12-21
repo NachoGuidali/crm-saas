@@ -127,6 +127,10 @@ class ProveedorBase:
     def enviar_media(self, telefono: str, url: str, mime: str, filename: str = '', caption: str = '') -> str:
         raise NotImplementedError
 
+    def buscar_enviado(self, telefono: str, texto: str, desde) -> str:
+        """Si un texto ya salió (aunque el envío haya dado error o timeout), su id. '' = no se sabe / no salió."""
+        return ''
+
     def enviar_plantilla(self, telefono: str, plantilla, valores: list) -> str:
         """Por defecto (Evolution) se manda el texto renderizado."""
         return self.enviar_texto(telefono, plantilla.renderizar(valores))

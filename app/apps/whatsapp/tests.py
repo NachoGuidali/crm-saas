@@ -467,3 +467,49 @@ class AbrirChatPorTelefonoTests(WhatsAppBase):
         r = cl.get('/whatsapp/', {'tel': '5491163589975'})
         self.assertEqual(r.context['conv'], conv)
         self.assertIsNone(cl.get('/whatsapp/', {'tel': '5491100000000'}).context['conv'])
+
+
+class ReintentoSinDuplicarTests(TestCase):
+    """Si el envío dio timeout pero el mensaje salió igual, el reintento no lo vuelve a mandar."""
+
+    def setUp(self):
+        from .models import Conversacion, LineaWhatsApp, Mensaje
+        self.linea = LineaWhatsApp.objects.create(nombre='Evo', proveedor='evolution', telefono='+54 9 11 4000-0009',
+                                                  evolution_instancia='inst')
+        conv = Conversacion.objects.create(linea=self.linea, telefono='+5491155551234')
+        self.msg = Mensaje.objects.create(conversacion=conv, direccion='out', tipo='text', contenido='¡Hola, Nacho!',
+                                          status=Mensaje.STATUS_PENDIENTE)
+
+    def _registros(self, numero_jid):
+        import time
+        return {'messages': {'records': [
+            {'key': {'id': 'OTRO', 'fromMe': True, 'remoteJid': '5491166660000@s.whatsapp.net'},
+             'message': {'conversation': '¡Hola, Nacho!'}, 'messageTimestamp': int(time.time())},
+            {'key': {'id': 'ABC123', 'fromMe': True, **numero_jid},
+             'message': {'conversation': '¡Hola, Nacho!'}, 'messageTimestamp': int(time.time())}]}}
+
+    def _correr_reintento(self, registros):
+        from .tasks import enviar_mensaje_task
+        from .proveedores.evolution import ProveedorEvolution
+        enviar_mensaje_task.push_request(retries=1)  # simula que es un reintento
+        try:
+            with mock.patch.object(ProveedorEvolution, '_post', return_value=registros) as post:
+                enviar_mensaje_task.run(self.msg.pk)
+        finally:
+            enviar_mensaje_task.pop_request()
+        self.msg.refresh_from_db()
+        return [c.args[0] for c in post.call_args_list]
+
+    def test_si_ya_salio_no_lo_reenvia(self):
+        llamadas = self._correr_reintento(self._registros({'remoteJid': '5491155551234@s.whatsapp.net'}))
+        self.assertEqual((self.msg.status, self.msg.wa_id), ('sent', 'ABC123'))
+        self.assertFalse(any('sendText' in u for u in llamadas))
+
+    def test_chat_lid_con_el_numero_en_alt(self):
+        self._correr_reintento(self._registros({'remoteJid': '123456789@lid', 'remoteJidAlt': '5491155551234@s.whatsapp.net'}))
+        self.assertEqual(self.msg.wa_id, 'ABC123')
+
+    def test_mismo_texto_a_otro_numero_no_cuenta(self):
+        registros = self._registros({'remoteJid': '999@lid'})
+        llamadas = self._correr_reintento(registros)
+        self.assertTrue(any('sendText' in u for u in llamadas))  # no lo encontró: lo manda

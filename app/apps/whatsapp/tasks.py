@@ -31,6 +31,14 @@ def enviar_mensaje_task(self, mensaje_id):
         return  # idempotente: ya se envió o se canceló
     conv = mensaje.conversacion
     proveedor = get_proveedor(conv.linea)
+    if self.request.retries and not mensaje.plantilla_id and not mensaje.media_url:
+        # Reintento: el intento anterior pudo haber salido aunque dio error (timeout). Si ya está, no se duplica.
+        ya = proveedor.buscar_enviado(conv.telefono, mensaje.contenido, mensaje.timestamp)
+        if ya:
+            Mensaje.objects.filter(pk=mensaje_id, status=Mensaje.STATUS_PENDIENTE).update(
+                wa_id=ya, status=Mensaje.STATUS_ENVIADO, error='')
+            logger.info('Mensaje %s ya había salido (%s): no se reenvía', mensaje_id, ya)
+            return
     try:
         if mensaje.plantilla_id:
             wa_id = proveedor.enviar_plantilla(conv.telefono, mensaje.plantilla, mensaje.plantilla_valores or [])

@@ -60,9 +60,32 @@ class ProveedorEvolution(ProveedorBase):
 
     # ── Envío ────────────────────────────────────────────────────────────
     def enviar_texto(self, telefono, texto):
+        # Timeout amplio: si corta antes, el mensaje puede haber salido igual (y el reintento lo duplicaría).
         data = self._post(f'/message/sendText/{self.instancia}',
-                          {'number': telefono_para_proveedor(telefono), 'text': texto})
+                          {'number': telefono_para_proveedor(telefono), 'text': texto}, timeout=45)
         return (data.get('key') or {}).get('id', '')
+
+    def buscar_enviado(self, telefono, texto, desde):
+        """Busca entre los últimos mensajes enviados por la línea uno con el mismo texto, desde esa hora."""
+        try:
+            data = self._post(f'/chat/findMessages/{self.instancia}',
+                              {'where': {'key': {'fromMe': True}}, 'offset': 50, 'page': 1}, timeout=15)
+        except ErrorProveedor as e:
+            logger.info('findMessages (verificar envío): %s', e)
+            return ''
+        registros = (data.get('messages') or {}).get('records') if isinstance(data, dict) else data
+        numero = ''.join(c for c in telefono_para_proveedor(telefono) if c.isdigit())
+        limite = desde.timestamp() - 120
+        for r in registros or []:
+            msg, key = r.get('message') or {}, r.get('key') or {}
+            cuerpo = msg.get('conversation') or (msg.get('extendedTextMessage') or {}).get('text') or ''
+            # El chat puede figurar como @lid: el teléfono viene en remoteJidAlt. Sin el número no se da por
+            # enviado (el mismo texto pudo ir a otro lead, ej. una difusión): mejor un duplicado que uno perdido.
+            jids = ' '.join(str(key.get(k) or '') for k in ('remoteJid', 'remoteJidAlt', 'senderPn'))
+            if (cuerpo.strip() == (texto or '').strip() and float(r.get('messageTimestamp') or 0) >= limite
+                    and numero and numero in jids and key.get('id')):
+                return key['id']
+        return ''
 
     def enviar_media(self, telefono, url, mime, filename='', caption=''):
         tipo = mediatype_de_mime(mime)
