@@ -355,6 +355,8 @@ class ConversacionAccionView(LoginRequiredMixin, View):
             cambios = {'bot_activo': False}
         elif accion == 'bot_on':
             services.reactivar_bot(conv)  # y avisa a n8n para que retome la charla de cero
+            from apps.agente.services import retomar_chat
+            retomar_chat(conv)  # con agente IA: si el lead quedó esperando respuesta, le contesta ahora
             cambios = {}
         else:
             return error('Acción desconocida', 404)

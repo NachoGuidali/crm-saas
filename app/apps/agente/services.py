@@ -97,6 +97,21 @@ def al_recibir(conv, mensaje):
     return True
 
 
+def retomar_chat(conv):
+    """Se reactivó el bot a mano: si el último mensaje es del lead (quedó sin respuesta), el agente le contesta."""
+    if not habilitado():
+        return False
+    from apps.whatsapp.models import Mensaje
+    agente = agente_de_linea(conv.linea)
+    ultimo = conv.mensajes.order_by('-pk').first()
+    if agente is None or not agente.activo or ultimo is None or ultimo.direccion != Mensaje.DIR_ENTRANTE:
+        return False
+    from . import tasks
+    conv_pk, msg_pk = conv.pk, ultimo.pk
+    transaction.on_commit(lambda: tasks.atender.apply_async((conv_pk, msg_pk), countdown=agente.demora_segundos))
+    return True
+
+
 def linea_cambio_estado(linea, anterior, nuevo):
     """Una línea del agente que estaba conectada se cayó: entra la de reserva y se avisa."""
     from apps.whatsapp.models import LineaWhatsApp as L

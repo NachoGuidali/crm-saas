@@ -201,3 +201,32 @@ class BusquedaYVueltasTests(AportesBase):
             res = motor.pensar(ctx, [{'role': 'user', 'content': 'hola'}], cliente=oa)
         self.assertEqual(res.textos, ['El asesor te lo confirma.'])
         self.assertEqual([l['tool_choice'] for l in oa.llamadas][-2:], ['auto', 'none'])
+
+
+class ReactivarBotTests(AportesBase):
+    def test_reactivar_a_mano_retoma_y_contesta_si_el_lead_espera(self):
+        from apps.whatsapp.models import Conversacion
+        self.linea.agente_ia = self.ras
+        self.linea.save(update_fields=['agente_ia'])
+        conv = self.entrante(ClaudeFalso(respuesta(texto('Hola! ¿En qué localidad vivís?'))))
+        # Una persona toma el chat y el lead le vuelve a escribir
+        self.web.post(f'/whatsapp/conversacion/{conv.pk}/bot_off/', content_type='application/json')
+        conv.refresh_from_db()
+        self.assertFalse(conv.bot_activo)
+        r = self.web.get(f'/contactos/{conv.contacto_id}/', follow=True)
+        self.assertContains(r, 'Bot pausado · reactivar')
+        conv.mensajes.create(direccion='in', tipo='text', contenido='Vivo en Quilmes', wa_id='wa-2')
+        with mock.patch('apps.agente.tasks.atender.apply_async') as atender, \
+                self.captureOnCommitCallbacks(execute=True):
+            r = self.web.post(f'/whatsapp/conversacion/{conv.pk}/bot_on/', content_type='application/json')
+        self.assertEqual(r.status_code, 200, r.content)
+        conv.refresh_from_db()
+        self.assertTrue(conv.bot_activo)
+        self.assertEqual(atender.call_args[0][0][0], conv.pk)
+        # Si el último mensaje es nuestro, no le escribe nada
+        conv.mensajes.create(direccion='out', tipo='text', contenido='Te escribo yo', wa_id='wa-3')
+        Conversacion.objects.filter(pk=conv.pk).update(bot_activo=False)
+        with mock.patch('apps.agente.tasks.atender.apply_async') as atender, \
+                self.captureOnCommitCallbacks(execute=True):
+            self.web.post(f'/whatsapp/conversacion/{conv.pk}/bot_on/', content_type='application/json')
+        atender.assert_not_called()

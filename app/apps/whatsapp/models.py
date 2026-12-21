@@ -133,6 +133,11 @@ class LineaWhatsApp(models.Model):
         return f'{self.nombre}{f" ({self.telefono})" if self.telefono else ""}'
 
     @property
+    def tiene_bot(self):
+        """Algún bot atiende esta línea (n8n o agente IA): se puede pausar o reactivar por chat."""
+        return self.bot_n8n_activo or self.agente_ia_activo
+
+    @property
     def es_oficial(self):
         """Meta y Twilio aplican la regla de las 24 h: fuera de la ventana solo se puede mandar plantilla."""
         return self.proveedor in (self.PROV_META, self.PROV_TWILIO)
