@@ -1,9 +1,10 @@
 name: crm-saas
 
 x-app: &app
-  # Una sola imagen para web, workers y beat (antes se armaba una copia por servicio: 4x disco en cada build).
+  # Una sola imagen para web, workers y beat. Solo "web" la construye: si todos tuvieran build, compose la arma y
+  # exporta una vez por servicio en paralelo (5 veces el disco en cada build). Los demás usan la que quedó.
   image: crm-saas-app:latest
-  build: ./app
+  pull_policy: never
   restart: unless-stopped
   env_file: .env
   volumes:
@@ -37,6 +38,8 @@ services:
 
   web:
     <<: *app
+    build: ./app
+    pull_policy: build
     command: >
       sh -c "python manage.py migrate_schemas --noinput &&
              python manage.py setup_plataforma &&
