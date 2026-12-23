@@ -261,6 +261,21 @@ class ProspeccionYLineasTests(AgenteBase):
         l.max_salientes_dia = 0
         self.assertIsNone(cupo_dia(l, hoy))
 
+    def test_linea_en_calentamiento_espacia_los_envios(self):
+        from apps.agente.lineas import CAL_GAP_MAX, CAL_GAP_MIN, en_calentamiento
+        from apps.whatsapp.services import _gap_aleatorio
+        hoy = timezone.localdate()
+        l = LineaWhatsApp(calentamiento_inicio=hoy - timedelta(days=2), max_salientes_dia=0,
+                          min_segundos_entre_envios=6, max_segundos_entre_envios=0)
+        self.assertTrue(en_calentamiento(l, hoy))
+        for _ in range(20):
+            self.assertTrue(CAL_GAP_MIN <= _gap_aleatorio(l) <= CAL_GAP_MAX)
+        l.max_salientes_dia = 30  # día 2: 35 ya pasa el tope de 30 → terminó de calentar
+        self.assertFalse(en_calentamiento(l, hoy))
+        self.assertEqual(_gap_aleatorio(l), 6)
+        l.calentamiento_inicio = None
+        self.assertEqual(_gap_aleatorio(l), 6)
+
     def test_link_rotativo_reparte_y_saltea_lineas_caidas(self):
         from apps.agente.models import EnlaceRotativo
         l2 = LineaWhatsApp.objects.create(nombre='Agente 2', proveedor='evolution', telefono='5491140000002',

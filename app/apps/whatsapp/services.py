@@ -440,6 +440,9 @@ def _gap_aleatorio(linea) -> int:
     """Pausa entre envíos: mínima, o aleatoria entre mínimo y máximo si se configuró un máximo mayor."""
     lo = max(int(linea.min_segundos_entre_envios or 0), 0)
     hi = max(int(linea.max_segundos_entre_envios or 0), 0)
+    from apps.agente.lineas import CAL_GAP_MAX, CAL_GAP_MIN, en_calentamiento
+    if en_calentamiento(linea):  # línea nueva: más espaciado, sea cual sea la pausa configurada
+        lo, hi = max(lo, CAL_GAP_MIN), max(hi, CAL_GAP_MAX)
     if hi > lo:
         import random
         return random.randint(lo, hi)

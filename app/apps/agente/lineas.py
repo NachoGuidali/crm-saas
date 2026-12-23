@@ -17,6 +17,10 @@ logger = logging.getLogger('apps.agente')
 CAL_BASE = 15
 CAL_PASO = 10
 CAL_TOPE_SIN_MAX = 200
+# Mientras calienta, los mensajes automáticos de la línea salen bien separados (aleatorio entre mín y máx),
+# aunque la línea tenga configurada una pausa más corta.
+CAL_GAP_MIN = 60
+CAL_GAP_MAX = 180
 
 
 def _de(agente):
@@ -67,6 +71,15 @@ def cupo_dia(linea, hoy=None):
         elif cal < CAL_TOPE_SIN_MAX:
             tope = cal  # sin tope propio: el calentamiento termina al llegar a CAL_TOPE_SIN_MAX
     return tope
+
+
+def en_calentamiento(linea, hoy=None):
+    """La línea todavía está calentando: el cupo de hoy es menor que su tope final."""
+    if not linea.calentamiento_inicio:
+        return False
+    hoy = hoy or timezone.localdate()
+    cal = CAL_BASE + CAL_PASO * max((hoy - linea.calentamiento_inicio).days, 0)
+    return cal < (linea.max_salientes_dia or CAL_TOPE_SIN_MAX)
 
 
 def _clave_reservas(linea):

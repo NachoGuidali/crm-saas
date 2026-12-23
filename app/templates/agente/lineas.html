@@ -20,7 +20,7 @@
   </table></div>
   <div class="card-footer small muted">
     <b>Agente</b>: las conversaciones de esa línea las atiende ese agente{% if request.agentes_ia|length > 1 %} y los leads que entran por ahí van a su embudo{% endif %} (si tenía el bot de n8n, se apaga). <b>Reserva</b>: conectada pero sin usar; si se cae (o bloquean) una línea del agente, entra sola y te avisa{% if request.agentes_ia|length > 1 %} (solo para el mismo agente){% endif %}.
-    <b>Calentamiento</b>: el tope de chats que inicia el agente arranca en 15/día y sube 10 por día hasta el tope de la línea (0 = sin tope; con calentamiento llega hasta 200). Solo cuenta los chats que <i>inicia</i> el agente: responder no tiene tope.
+    <b>Calentamiento</b>: el tope de chats que inicia el agente arranca en 15/día y sube 10 por día hasta el tope de la línea (0 = sin tope; con calentamiento llega hasta 200). Solo cuenta los chats que <i>inicia</i> el agente: responder no tiene tope. Mientras calienta, los mensajes que inicia (difusiones, seguimientos) salen separados entre 1 y 3 minutos, aunque la línea tenga una pausa más corta.
   </div>
 </div>
 
