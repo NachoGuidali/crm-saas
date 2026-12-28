@@ -9,6 +9,7 @@ from apps.crm import services as crm
 from apps.crm.models import Embudo, Etapa
 from apps.users.models import User
 from apps.whatsapp.models import LineaWhatsApp, Mensaje
+from apps.automatizaciones.difusiones import embudo_en_horario as _horario_real
 
 from .models import AccionEtapa, CondicionCampo, EjecucionAccion
 from .services import campos_cambiaron, ejecutar, proxima_apertura, revisar_inactividad
@@ -242,6 +243,9 @@ class CorreoYDifusionesTests(TestCase):
         cls.jefa = User.objects.create_user('jefa5', password='x', rol=User.ROL_SUPERVISOR, email='jefa@x.com')
 
     def setUp(self):
+        p = mock.patch('apps.automatizaciones.difusiones.embudo_en_horario', return_value=True)  # tests a cualquier hora
+        p.start()
+        self.addCleanup(p.stop)
         super().setUp()
         from .models import PlantillaEmail
         self.pe = PlantillaEmail.objects.create(nombre='Promo', asunto='Hola {primer_nombre}',
@@ -332,6 +336,40 @@ class CorreoYDifusionesTests(TestCase):
             tick()
         self.assertEqual(Mensaje.objects.filter(direccion='out').count(), 4)
         self.assertEqual(Mensaje.objects.filter(contenido='Hola Persona1!').count(), 1)
+
+    def test_difusion_por_whatsapp_respeta_el_horario(self):
+        from datetime import datetime
+        from django.utils import timezone
+        from apps.whatsapp.models import LineaWhatsApp, Mensaje
+        from . import difusiones
+        from .models import Difusion
+        real = mock.patch('apps.automatizaciones.difusiones.embudo_en_horario', _horario_real)  # el horario de verdad
+        real.start()
+        self.addCleanup(real.stop)
+        LineaWhatsApp.objects.create(nombre='Demo', proveedor='demo')
+        dif = self.crear_desde_lista()
+        self.client.post(f'/automatizaciones/difusiones/{dif.pk}/', {'accion': 'enviar', 'nombre': 'WA', 'canal': 'whatsapp',
+                                                                     'texto_wa': 'Hola!'})
+        tz = timezone.get_current_timezone()
+        Difusion.objects.filter(pk=dif.pk).update(programada_para=timezone.make_aware(datetime(2026, 1, 1), tz))
+        domingo = timezone.make_aware(datetime(2026, 12, 27, 11, 0), tz)
+        lunes_noche = timezone.make_aware(datetime(2026, 12, 28, 23, 30), tz)
+        lunes_manana = timezone.make_aware(datetime(2026, 12, 28, 10, 0), tz)
+        with mock.patch('apps.whatsapp.proveedores.demo.ProveedorDemo._quizas_responder'):
+            for fuera in (domingo, lunes_noche):
+                with mock.patch('django.utils.timezone.now', return_value=fuera):
+                    difusiones.tick()
+                    dif.refresh_from_db()
+                    self.assertTrue(difusiones.esperando_horario(dif))
+            self.assertEqual(Mensaje.objects.filter(direccion='out').count(), 0)
+            # El embudo con horario propio manda sobre el horario por defecto: el domingo a las 11 sí.
+            Embudo.objects.filter(pk=self.embudo.pk).update(respetar_horario=True, dias_habiles=[6],
+                                                            horario_desde='10:00', horario_hasta='12:00')
+            with mock.patch('django.utils.timezone.now', return_value=lunes_manana):
+                self.assertFalse(difusiones.embudo_en_horario(Embudo.objects.get(pk=self.embudo.pk)))
+            with mock.patch('django.utils.timezone.now', return_value=domingo):
+                difusiones.tick()
+        self.assertEqual(Mensaje.objects.filter(direccion='out').count(), 4)
 
     def test_difusion_fallidos_filtro_y_exportar(self):
         from django.utils import timezone

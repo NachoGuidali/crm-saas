@@ -133,6 +133,20 @@ class EliminarMensajeView(LoginRequiredMixin, View):
         return ok(html=html, mensaje='Mensaje eliminado para todos.')
 
 
+class ReenviarMensajeView(LoginRequiredMixin, View):
+    """Vuelve a mandar un mensaje que falló."""
+
+    def post(self, request, pk):
+        msg = get_object_or_404(Mensaje.objects.select_related('conversacion__linea'), pk=pk)
+        _conv_visible(request, msg.conversacion_id)
+        try:
+            services.reenviar(msg, demora=services.demora_para(msg.conversacion.linea) if msg.automatico else 0)
+        except services.ErrorEnvio as e:
+            return error(str(e))
+        html = render_to_string('whatsapp/_mensajes.html', {'mensajes': [msg]}, request=request)
+        return ok(html=html, mensaje='Mensaje reenviado.')
+
+
 class GuardarAdjuntoView(LoginRequiredMixin, View):
     """Adjunto recibido por WhatsApp → campo personalizado de tipo archivo del contacto (ej. "Recibo de sueldo")."""
 
@@ -488,6 +502,9 @@ class LineaConexionView(PermisoRequeridoMixin, View):
         estado, detalle = prov.consultar_estado()
         LineaWhatsApp.objects.filter(pk=linea.pk).update(estado=estado, estado_detalle=detalle,
                                                          estado_actualizado_at=timezone.now())
+        if estado != linea.estado:
+            from apps.agente.services import linea_cambio_estado
+            linea_cambio_estado(linea, linea.estado, estado)
         qr = None
         if linea.proveedor == LineaWhatsApp.PROV_EVOLUTION and estado != LineaWhatsApp.ESTADO_CONECTADA \
                 and request.GET.get('qr') == '1':

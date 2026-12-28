@@ -296,6 +296,8 @@ class Mensaje(models.Model):
     eliminado_por = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     transcripcion = models.TextField(blank=True, help_text='Texto de la nota de voz (transcripción automática).')
     por_ia = models.BooleanField(default=False, help_text='Lo escribió el agente IA.')
+    reenviado_at = models.DateTimeField(null=True, blank=True,
+                                        help_text='Se volvió a mandar después de fallar (a mano o al reconectar la línea).')
 
     # WhatsApp deja eliminar para todos durante unos 2 días; se usa un margen un poco menor.
     LIMITE_ELIMINAR = timedelta(hours=48)
@@ -310,6 +312,11 @@ class Mensaje(models.Model):
 
     def __str__(self):
         return f'[{self.direccion}] {self.contenido[:40]}'
+
+    @property
+    def reenviable(self):
+        """Saliente que falló y se puede volver a mandar desde el chat."""
+        return self.direccion == self.DIR_SALIENTE and self.status == self.STATUS_FALLIDO and not self.eliminado_at
 
     @property
     def eliminable(self):

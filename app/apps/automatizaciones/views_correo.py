@@ -227,6 +227,7 @@ class DifusionDetalleView(PermisoRequeridoMixin, View):
             d.resultado_txt = difusiones.resultado_texto(d, dif)
         return render(request, 'automatizaciones/difusion.html', {
             'dif': dif, 'form': form, 'r': difusiones.resultados(dif), 'page': page,
+            'esperando_horario': difusiones.esperando_horario(dif),
             'omitidos_previstos': difusiones.omitidos_previstos(dif) if dif.estado == Difusion.BORRADOR else 0,
             'estados': DifusionDestinatario.ESTADOS, 'resultados': difusiones.resultados_de(dif),
             'puede_exportar': request.user.tiene_permiso('exportar'),

@@ -692,6 +692,12 @@ class MetricasTests(AgenteBase):
 
 
 class DifusionConAgenteTests(AgenteBase):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch('apps.automatizaciones.difusiones.embudo_en_horario', return_value=True)  # tests a cualquier hora
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_difusion_escrita_por_el_agente_respeta_tope_y_vincula_mensajes(self):
         from apps.automatizaciones.models import Difusion, DifusionDestinatario as D
         from apps.automatizaciones import difusiones
@@ -799,6 +805,12 @@ class RescateLineaCaidaTests(AgenteBase):
 
 
 class DifusionAgenteConImagenTests(AgenteBase):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch('apps.automatizaciones.difusiones.embudo_en_horario', return_value=True)  # tests a cualquier hora
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_la_imagen_va_en_el_primer_mensaje_del_agente(self):
         from django.core.files.base import ContentFile
         from apps.automatizaciones.models import Difusion, DifusionDestinatario as D

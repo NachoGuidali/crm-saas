@@ -1,5 +1,6 @@
 import logging
 import time
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -358,6 +359,48 @@ def eliminar_para_todos(msg, usuario=None):
                                  tipo=Actividad.TIPO_WHATSAPP, usuario=usuario,
                                  texto=f'Eliminó para todos un mensaje de WhatsApp: «{resumen}»')
     return msg
+
+
+REENVIO_HORAS = 6  # al reconectar una línea se reenvían solos los mensajes que fallaron en este lapso
+
+
+def reenviar(msg, demora=0):
+    """Vuelve a mandar un mensaje que falló: queda pendiente con la hora de ahora (así sale en orden en el chat)."""
+    if not msg.reenviable:
+        raise ErrorEnvio('Solo se pueden reenviar mensajes enviados que fallaron.')
+    ahora = timezone.now()
+    Mensaje.objects.filter(pk=msg.pk).update(status=Mensaje.STATUS_PENDIENTE, error='', timestamp=ahora,
+                                             reenviado_at=ahora)
+    msg.status, msg.error, msg.timestamp, msg.reenviado_at = Mensaje.STATUS_PENDIENTE, '', ahora, ahora
+    from .tasks import enviar_mensaje_task
+    mensaje_id = msg.pk
+    transaction.on_commit(lambda: _encolar(enviar_mensaje_task, mensaje_id, demora))
+    return msg
+
+
+def reenviar_fallidos(linea):
+    """
+    La línea volvió a conectarse: reenvía los mensajes que fallaron en las últimas REENVIO_HORAS horas, una sola vez
+    cada uno y respetando la pausa de la línea. Se saltean los chats donde después ya salió otro mensaje (por ejemplo,
+    alguien lo volvió a escribir a mano). Devuelve cuántos se reenviaron.
+    """
+    desde = timezone.now() - timedelta(hours=REENVIO_HORAS)
+    fallidos = (Mensaje.objects.filter(conversacion__linea=linea, direccion=Mensaje.DIR_SALIENTE,
+                                       status=Mensaje.STATUS_FALLIDO, timestamp__gte=desde, reenviado_at__isnull=True,
+                                       eliminado_at__isnull=True)
+                .select_related('conversacion__linea').order_by('timestamp', 'pk'))
+    n = 0
+    for msg in fallidos:
+        despues = Mensaje.objects.filter(conversacion_id=msg.conversacion_id, direccion=Mensaje.DIR_SALIENTE,
+                                         timestamp__gt=msg.timestamp).exclude(status=Mensaje.STATUS_FALLIDO)
+        if despues.exists():
+            continue
+        reenviar(msg, demora=demora_para(linea))
+        n += 1
+    if n:
+        logger.info('Línea %s reconectada: se reenvían %s mensajes que habían fallado', linea, n)
+        marcar_cambio_inbox()
+    return n
 
 
 def _encolar(task, mensaje_id, demora):

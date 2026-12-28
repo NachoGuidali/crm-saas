@@ -431,6 +431,57 @@ class EliminarParaTodosTests(WhatsAppBase):
         self.assertIn('eliminar-msg', html)
 
 
+class ReenvioFallidosTests(WhatsAppBase):
+    """Mensajes que fallaron (línea caída): se reenvían solos al reconectar, una vez, y a mano con el botón."""
+
+    def setUp(self):
+        self.linea = LineaWhatsApp.objects.create(nombre='Demo', proveedor='demo', min_segundos_entre_envios=0,
+                                                  estado=LineaWhatsApp.ESTADO_DESCONECTADA)
+        p = mock.patch('apps.whatsapp.proveedores.demo.ProveedorDemo._quizas_responder')
+        p.start()
+        self.addCleanup(p.stop)
+        self.conv = Conversacion.objects.create(linea=self.linea, telefono='5491100000001')
+
+    def fallido(self, texto, hace_horas=1, conv=None):
+        return Mensaje.objects.create(conversacion=conv or self.conv, direccion=Mensaje.DIR_SALIENTE, contenido=texto,
+                                      status=Mensaje.STATUS_FALLIDO, error='Connection Closed', automatico=True,
+                                      timestamp=timezone.now() - timedelta(hours=hace_horas))
+
+    def test_al_reconectar_reenvia_los_recientes_una_vez(self):
+        from apps.agente.services import linea_cambio_estado
+        reciente, viejo = self.fallido('Hola'), self.fallido('De ayer', hace_horas=20)
+        otra = Conversacion.objects.create(linea=self.linea, telefono='5491100000002')
+        ya_escrito = self.fallido('Este lo reescribieron', conv=otra)
+        Mensaje.objects.create(conversacion=otra, direccion=Mensaje.DIR_SALIENTE, contenido='Reescrito a mano',
+                               status=Mensaje.STATUS_ENVIADO, wa_id='x1')
+        with self.captureOnCommitCallbacks(execute=True):
+            linea_cambio_estado(self.linea, LineaWhatsApp.ESTADO_DESCONECTADA, LineaWhatsApp.ESTADO_CONECTADA)
+        for m in (reciente, viejo, ya_escrito):
+            m.refresh_from_db()
+        self.assertEqual(reciente.status, Mensaje.STATUS_ENVIADO)  # la línea demo lo manda
+        self.assertIsNotNone(reciente.reenviado_at)
+        self.assertEqual(viejo.status, Mensaje.STATUS_FALLIDO)
+        self.assertEqual(ya_escrito.status, Mensaje.STATUS_FALLIDO)
+        # Si vuelve a fallar, en la próxima reconexión no se insiste (queda el botón).
+        Mensaje.objects.filter(pk=reciente.pk).update(status=Mensaje.STATUS_FALLIDO, wa_id='')
+        from apps.whatsapp.services import reenviar_fallidos
+        self.assertEqual(reenviar_fallidos(self.linea), 0)
+
+    def test_boton_reenviar(self):
+        from apps.users.models import User
+        msg = self.fallido('Hola')
+        self.client.force_login(User.objects.create_superuser('root9', password='x'))
+        r = self.client.get(f'/whatsapp/conversacion/{self.conv.pk}/mensajes/')
+        self.assertIn('reenviar-msg', r.json()['html'])
+        with self.captureOnCommitCallbacks(execute=True):
+            r = self.client.post(f'/whatsapp/mensaje/{msg.pk}/reenviar/')
+        self.assertEqual(r.status_code, 200, r.content)
+        msg.refresh_from_db()
+        self.assertEqual(msg.status, Mensaje.STATUS_ENVIADO)
+        r = self.client.post(f'/whatsapp/mensaje/{msg.pk}/reenviar/')  # ya salió: no se reenvía de nuevo
+        self.assertEqual(r.status_code, 400)
+
+
 class ReactivarBotSoloTests(WhatsAppBase):
     def test_vuelve_al_bot_tras_n_dias_sin_mensajes(self):
         from apps.crm.services import ingresar_prospecto

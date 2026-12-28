@@ -5,9 +5,11 @@ Difusiones: envío masivo por email o WhatsApp a un grupo de leads elegido con l
 - Se envía de a tandas (cada minuto): email según "Emails por minuto" de la configuración; WhatsApp respetando el
   ritmo anti-bloqueo de cada línea.
 - Al enviar se vuelve a chequear: "no contactar", baja de emails, sin email / teléfono.
+- WhatsApp y agente IA solo salen en horario: el de atención del embudo de cada persona (si el embudo lo tiene
+  activado) o, si no, HORARIO_DEFECTO. Fuera de horario los pendientes esperan a la próxima apertura.
 """
 import logging
-from datetime import timedelta
+from datetime import time, timedelta
 
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
@@ -18,6 +20,8 @@ from .models import ConfigEmail, Difusion, DifusionDestinatario
 logger = logging.getLogger('apps.automatizaciones')
 
 TANDA_WHATSAPP = 20
+# Horario de las difusiones por WhatsApp / agente cuando el embudo no tiene horario de atención: lunes a sábado 9 a 20.
+HORARIO_DEFECTO = {'desde': time(9, 0), 'hasta': time(20, 0), 'dias': [0, 1, 2, 3, 4, 5]}
 
 
 def crear(usuario, oportunidades, descripcion=''):
@@ -131,6 +135,29 @@ def _enviar_uno(dif, dest, conexion=None):
                                                            enviado_at=timezone.now())
 
 
+def embudo_en_horario(embudo, ahora=None):
+    """Se puede mandar ahora a los leads de este embudo (difusiones por WhatsApp o agente)."""
+    if embudo is not None and embudo.respetar_horario:
+        return embudo.en_horario(ahora)
+    local = timezone.localtime(ahora or timezone.now())
+    h = HORARIO_DEFECTO
+    return local.weekday() in h['dias'] and h['desde'] <= local.time() <= h['hasta']
+
+
+def embudos_abiertos(ahora=None):
+    from apps.crm.models import Embudo
+    return [e.pk for e in Embudo.objects.all() if embudo_en_horario(e, ahora)]
+
+
+def esperando_horario(dif, ahora=None):
+    """La difusión tiene pendientes pero ninguno se puede mandar ahora por el horario."""
+    if dif.canal == Difusion.CANAL_EMAIL or dif.estado not in (Difusion.ENVIANDO, Difusion.PROGRAMADA):
+        return False
+    pendientes = dif.destinatarios.filter(estado=DifusionDestinatario.PENDIENTE)
+    return pendientes.exists() and not pendientes.filter(
+        Q(oportunidad__isnull=True) | Q(oportunidad__embudo_id__in=embudos_abiertos(ahora))).exists()
+
+
 def tick():
     """Cada minuto: arranca las programadas que llegaron a su hora y envía una tanda de cada una en curso."""
     ahora = timezone.now()
@@ -141,6 +168,7 @@ def tick():
     # Cupo de WhatsApp que le queda al cliente hoy (límite diario del plan); None = sin límite.
     from apps.whatsapp.services import wa_dia_restante
     cupo_wa = wa_dia_restante()
+    abiertos = None  # embudos en horario ahora (se calcula una vez si hay difusiones por WhatsApp / agente)
     for dif in Difusion.objects.filter(estado=Difusion.ENVIANDO).select_related('plantilla_email', 'plantilla_wa', 'linea'):
         if dif.canal == Difusion.CANAL_EMAIL:
             tanda = max(config.por_minuto, 1)
@@ -150,9 +178,15 @@ def tick():
             tanda = TANDA_WHATSAPP if cupo_wa is None else min(TANDA_WHATSAPP, cupo_wa)
             if tanda <= 0:
                 continue  # llegó al tope diario de WhatsApp: las pendientes siguen mañana
+        pendientes = dif.destinatarios.filter(estado=DifusionDestinatario.PENDIENTE)
+        if dif.canal != Difusion.CANAL_EMAIL:
+            if abiertos is None:
+                abiertos = embudos_abiertos(ahora)
+            # Fuera de horario no sale nada: esos pendientes esperan a la próxima apertura (no a la medianoche).
+            pendientes = pendientes.filter(Q(oportunidad__isnull=True) | Q(oportunidad__embudo_id__in=abiertos))
         with transaction.atomic():
-            ids = list(dif.destinatarios.select_for_update(skip_locked=True)
-                       .filter(estado=DifusionDestinatario.PENDIENTE).order_by('pk').values_list('pk', flat=True)[:tanda])
+            ids = list(pendientes.select_for_update(skip_locked=True, of=('self',))
+                       .order_by('pk').values_list('pk', flat=True)[:tanda])
         conexion = None
         if dif.canal == Difusion.CANAL_EMAIL and ids:
             from .services import conexion_email

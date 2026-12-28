@@ -107,11 +107,23 @@
     try {
       const d = await CRM.api(`/whatsapp/conversacion/${panel.dataset.conv}/mensajes/?despues=${ultimo}&leer=1`, {silencioso: true});
       if (d.html.trim()) { msgs.insertAdjacentHTML('beforeend', d.html); ultimo = d.ultimo; bajar(); }
-      Object.entries(d.estados || {}).forEach(([id, st]) => { const el = msgs.querySelector(`[data-id="${id}"] .st`); if (el) el.dataset.st = st, el.className = 'st bi ' + ({read: 'bi-check2-all leido', delivered: 'bi-check2-all', sent: 'bi-check2', failed: 'bi-exclamation-circle text-danger'}[st] || 'bi-clock'); });
+      Object.entries(d.estados || {}).forEach(([id, st]) => { const el = msgs.querySelector(`[data-id="${id}"] .st`); if (el) el.dataset.st = st, el.className = 'st bi ' + ({read: 'bi-check2-all leido', delivered: 'bi-check2-all', sent: 'bi-check2', failed: 'bi-exclamation-circle text-danger'}[st] || 'bi-clock'); if (el && st === 'failed') agregarReenviar(id); });
       Object.entries(d.eliminados || {}).forEach(([id, html]) => reemplazar(id, html));
       document.getElementById('avisoVentana').style.display = d.ventana ? 'none' : '';
     } catch (e) {}
   }, 5000);
+
+  // Un mensaje que falla con el chat abierto: aparece el botón para reenviarlo (sin recargar)
+  function agregarReenviar(id) {
+    const burbuja = msgs.querySelector(`.burbuja[data-id="${id}"]`);
+    if (!burbuja || burbuja.querySelector('.reenviar-msg') || burbuja.classList.contains('eliminado')) return;
+    burbuja.classList.add('fallido');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-link p-0 me-1 reenviar-msg text-danger'; b.dataset.msg = id;
+    b.title = 'No se pudo enviar. Clic para reenviarlo'; b.style.cssText = 'font-size:11px;line-height:1';
+    b.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Reenviar';
+    burbuja.querySelector('.pie').prepend(b);
+  }
 
   // Eliminar para todos (mensajes enviados, líneas por QR, últimas 48 h)
   function reemplazar(id, html) {
@@ -127,6 +139,16 @@
     b.disabled = true;
     try {
       const d = await CRM.api(`/whatsapp/mensaje/${b.dataset.msg}/eliminar/`, {data: new FormData()});
+      reemplazar(b.dataset.msg, d.html);
+      CRM.toast(d.mensaje);
+    } catch (err) { b.disabled = false; }
+  });
+  msgs.addEventListener('click', async e => {
+    const b = e.target.closest('.reenviar-msg');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const d = await CRM.api(`/whatsapp/mensaje/${b.dataset.msg}/reenviar/`, {data: new FormData()});
       reemplazar(b.dataset.msg, d.html);
       CRM.toast(d.mensaje);
     } catch (err) { b.disabled = false; }

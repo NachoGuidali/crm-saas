@@ -113,8 +113,14 @@ def retomar_chat(conv):
 
 
 def linea_cambio_estado(linea, anterior, nuevo):
-    """Una línea del agente que estaba conectada se cayó: entra la de reserva y se avisa."""
+    """
+    Una línea que estaba conectada se cayó: se avisa y, si es del agente, entra la de reserva.
+    Una línea que vuelve a conectarse reenvía los mensajes que fallaron mientras estuvo caída.
+    """
     from apps.whatsapp.models import LineaWhatsApp as L
+    if nuevo == L.ESTADO_CONECTADA and anterior != L.ESTADO_CONECTADA:
+        from apps.whatsapp.services import reenviar_fallidos
+        reenviar_fallidos(linea)  # volvió: lo que falló mientras estaba caída sale ahora
     if anterior == L.ESTADO_CONECTADA and nuevo in (L.ESTADO_DESCONECTADA, L.ESTADO_ERROR):
         from apps.avisos.models import EV_LINEA_CAIDA
         from apps.avisos.services import disparar
