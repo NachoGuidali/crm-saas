@@ -691,6 +691,20 @@ class MetricasTests(AgenteBase):
         self.assertContains(r, 'Conversiones de los closers')
 
 
+class HistorialMensajesAutomaticosTests(AgenteBase):
+    def test_la_plantilla_de_la_empresa_no_figura_como_escrita_por_el_agente(self):
+        from apps.agente.motor import BASE, historial_de
+        from apps.whatsapp.models import Conversacion, Mensaje
+        conv = Conversacion.objects.create(linea=self.linea, telefono='5491100000077')
+        Mensaje.objects.create(conversacion=conv, direccion='out', contenido='Hola, sin copagos ni bonos',
+                               automatico=True, status='sent')
+        Mensaje.objects.create(conversacion=conv, direccion='in', contenido='?')
+        h = historial_de(conv)
+        self.assertEqual(h[0]['role'], 'assistant')
+        self.assertIn('no lo escribiste vos', h[0]['content'][0]['text'])
+        self.assertIn('Nunca corrijas, aclares ni menciones mensajes anteriores', BASE)
+
+
 class DifusionConAgenteTests(AgenteBase):
     def setUp(self):
         super().setUp()

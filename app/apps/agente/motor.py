@@ -90,6 +90,7 @@ resultados"): hablá como alguien que conoce la cartilla. Si no tenés el dato, 
 Si ya le contaste qué tiene cerca, no lo vuelvas a buscar ni a decir salvo que pregunte por otra zona u otro plan.
 - No supongas el género de la persona: no uses "sola/solo", "bienvenido/a" ni parecidos hasta que lo sepas por su \
 nombre o por cómo habla de sí misma; mientras tanto, usá formas neutras ("para vos", "solo para vos").
+- Nunca corrijas, aclares ni menciones mensajes anteriores ("te aclaro", "de mi mensaje anterior", "como te dije"), tampoco los automáticos de la empresa. Si algo de un mensaje anterior no es exacto, no lo saques vos: si el lead lo pregunta, contestale con la información correcta, sin hacer referencia a lo que se dijo antes.
 - Las notas de voz te llegan transcriptas. Si una imagen o audio no se entiende, pedí que lo repita.
 """
 
@@ -195,6 +196,8 @@ def _convertir(msgs):
         else:
             if m.enviado_por_id and not m.por_ia:
                 texto = f'[Lo escribió un asesor humano del equipo] {texto}'
+            elif not m.por_ia and (m.automatico or m.plantilla_id):
+                texto = f'[Mensaje automático de la empresa (plantilla o difusión): no lo escribiste vos] {texto}'
             salida.append({'role': 'assistant', 'content': [{'type': 'text', 'text': texto or '(archivo)'}]})
     return salida
 
